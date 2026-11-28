@@ -53,6 +53,12 @@ metrics are taken on the **same k** for every method (k = 1, 5, 10), chosen by o
 | simulation, routes | `route_recall`, `far_routes_found`, `cf_on_no_true_route` |
 | simulation, bimodal | `optimal_mode_found`, `local_only`, `modes_found`, `optimum_excess` (RF and NN; LR cannot represent the narrow box and is reported apart) |
 
+The simulation metrics are also taken on the same k (`route_recall_at_10`, `optimal_mode_found_at_10`, ...;
+`experiment.truth_at_k`). This check was added on 2026-11-28 **after** the first look at the simulation
+results, because the whole-set metrics credit a method for the size of its set (NS returns ~250
+counterfactuals, GA 50, MAP-Elites ~15). It is reported next to the primary metrics, not in place of
+them; `scripts/simulation_at_k.py` recomputed it for the finished runs from `runs/` (`summary_at_k.csv`).
+
 The strategy × effort grid is the one MAP-Elites searches, so `coverage` favors it; the grid-blind
 columns are the fair diversity measures. Validity and constraint violations are not compared: every
 method keeps only valid, repaired candidates.
@@ -88,7 +94,7 @@ cfqd/
 ├── experiment.py                                  batch runner and per-instance summary
 └── methods/  _qd.py  genetic.py  moc.py  map_elites.py  novelty.py  surprise.py
 configs/        datasets; experiments/ main, simulation_routes, simulation_bimodal, smoke
-scripts/        run_batch.py, compare_runs.py, build_report_data.py
+scripts/        run_batch.py, compare_runs.py, simulation_at_k.py, build_report_data.py
 tests/          pytest suite
 ```
 

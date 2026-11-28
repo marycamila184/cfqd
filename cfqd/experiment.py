@@ -203,6 +203,21 @@ def redundancy_batch(cm: CountingModel, x: np.ndarray, cfs: np.ndarray, desired:
 K_MATCHED = (1, 5, 10)
 
 
+# Ground-truth columns that do not depend on the counterfactuals (not repeated per k).
+TRUTH_CONSTANTS = ("n_routes", "n_modes", "optimum_is_narrow")
+
+
+def truth_at_k(truth, x, V, spec, ks=K_MATCHED) -> dict:
+    """Simulation metrics on the same k-subset as the other set metrics (select_k).
+    Without it, a method that returns ~250 counterfactuals gets route/mode credit
+    that a method returning 15 cannot, for the size of its set alone."""
+    out = {}
+    for k in ks:
+        s = truth.summary(x, V[select_k(V, x, spec, k)])
+        out.update({f"{m}_at_{k}": v for m, v in s.items() if m not in TRUTH_CONSTANTS})
+    return out
+
+
 def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=None, fitness=None) -> dict:
     cfs = np.asarray(res.cfs, dtype=float)
     if cfs.size == 0:
@@ -272,6 +287,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=Non
         row.update(plaus.summary(V))
     if truth is not None:
         row.update(truth.summary(x, V))
+        row.update(truth_at_k(truth, x, V, spec))
     return row
 
 

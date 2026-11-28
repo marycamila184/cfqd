@@ -22,7 +22,9 @@ results/main/*
 results/simulation_routes/*
 !results/simulation_routes/summary/
 !results/simulation_routes/manifest.jsonl
+!results/simulation_routes/summary_at_k.csv
 !results/simulation_bimodal/
 results/simulation_bimodal/*
 !results/simulation_bimodal/summary/
 !results/simulation_bimodal/manifest.jsonl
+!results/simulation_bimodal/summary_at_k.csv

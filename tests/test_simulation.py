@@ -39,3 +39,46 @@ def test_shuffled_descriptor_is_not_aligned():
             by_group.setdefault(f["group"], set()).add(f["name"].split("_")[0])
     assert any(len(v) > 1 for v in by_group.values())   # groups mix routes
     assert D.validate_config(cfg) == []
+
+
+def _route_case():
+    from cfqd import Constraint, DatasetSpec, Feature, FeatureType
+    spec = DatasetSpec(name="r", target="y", groups=["a", "b"], features=[
+        Feature(f"f{j}", FeatureType.NUMERIC, Constraint.FREE, "a" if j < 2 else "b") for j in range(4)
+    ]).fit_ranges(np.random.default_rng(0).normal(0, 1, (200, 4)))
+    gt = S.GroundTruth(routes=[[0, 1], [2, 3]], signs=[1, 1], thresholds=[1.0, 3.0])
+    x = np.zeros(4)
+    near = np.array([[1.5 + 0.01 * i, 1.5, 0, 0] for i in range(9)])   # 9 on the near route
+    far = np.array([[0, 0, 3.5, 3.5]])                                   # 1 on the far route
+    return spec, gt, x, np.vstack([near, far])
+
+
+def test_truth_metrics_at_k_use_the_same_k_subset_as_the_other_metrics():
+    """A method that returns many counterfactuals must not get route credit for the
+    sheer size of its set: at k, the route metrics are taken on select_k's subset."""
+    from cfqd.evaluation import select_k
+    from cfqd.experiment import truth_at_k
+    spec, gt, x, V = _route_case()
+    out = truth_at_k(gt, x, V, spec, ks=(1, 2, 10))
+    assert out["route_recall_at_1"] == 0.5          # only the closest: the near route
+    assert out["route_recall_at_2"] == 1.0          # farthest-point adds the far one
+    assert out["route_recall_at_10"] == gt.summary(x, V)["route_recall"]
+    for k in (1, 2):
+        assert out[f"cf_on_no_true_route_at_{k}"] == gt.summary(x, V[select_k(V, x, spec, k)])["cf_on_no_true_route"]
+    assert "n_routes_at_1" not in out                # constants are not repeated per k
+
+
+def test_summarize_reports_truth_metrics_at_k():
+    from cfqd import Descriptor
+    from cfqd.experiment import K_MATCHED, summarize
+    from cfqd.methods.base import CFResult
+    spec, gt, x, V = _route_case()
+
+    class AllValid:
+        def predict_uncounted(self, X):
+            return np.ones(len(np.atleast_2d(X)), dtype=int)
+    res = CFResult(method="m", cfs=V, n_queries=10, seconds=0.0)
+    row = summarize(x, res, AllValid(), spec, 1, Descriptor(spec), truth=gt)
+    for k in K_MATCHED:
+        assert f"route_recall_at_{k}" in row
+    assert row["route_recall_at_1"] == 0.5 and row["route_recall"] == 1.0
