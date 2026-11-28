@@ -309,7 +309,16 @@ def code_version() -> str:
 
 
 def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
-    """Run one configuration over all instances and budgets; write its files."""
+    """Run one configuration over all instances and budgets; write its files.
+    Single-threaded: run_grid parallelizes across configurations, and native pools
+    (OpenBLAS, the OpenMP of sklearn's neighbor searches) default to one thread per core,
+    which with --jobs 22 oversubscribed the machine ~20x (main run, 28/11)."""
+    from threadpoolctl import threadpool_limits
+    with threadpool_limits(limits=1):
+        return _run_config(key, exp, verbose)
+
+
+def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     t0 = time.perf_counter()
     import torch
     torch.set_num_threads(1)

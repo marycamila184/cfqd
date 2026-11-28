@@ -40,3 +40,26 @@ def test_run_config_writes_one_manifest_file_per_configuration(tmp_path, monkeyp
     assert read_manifest(out)[0]["key"] == entry["key"] == key.stem
     assert not (out / "manifest.jsonl").exists()   # only run_grid's main process writes it
     assert (tmp_path / "data" / "manifest.jsonl").exists()   # the build went to the temporary folder
+
+
+def test_run_config_searches_with_one_thread_per_library(tmp_path, monkeypatch):
+    """Workers run in parallel (--jobs 22): BLAS/OpenMP pools of 24 threads each
+    oversubscribed the machine ~20x (main run, 28/11). Inside run_config every native
+    thread pool must be limited to 1, and the caller's limits restored afterwards."""
+    import threadpoolctl
+    from cfqd import experiment as E
+    monkeypatch.setattr(D, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(M, "MODELS_DIR", tmp_path / "models")
+    seen = []
+    real = E.summarize
+
+    def spy(*a, **k):
+        seen.extend(i["num_threads"] for i in threadpoolctl.threadpool_info())
+        return real(*a, **k)
+    monkeypatch.setattr(E, "summarize", spy)
+    exp = dict(name="t", datasets=["simulation"], models=["lr"], methods={"ga": {}}, seeds=[0],
+               budgets=[300], n_instances=1, out=str(tmp_path / "results"), model_params={})
+    before = [i["num_threads"] for i in threadpoolctl.threadpool_info()]
+    run_config(RunKey("simulation", "lr", "ga", 0), exp)
+    assert seen and set(seen) == {1}
+    assert [i["num_threads"] for i in threadpoolctl.threadpool_info()] == before

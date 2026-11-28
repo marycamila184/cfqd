@@ -9,3 +9,4 @@ matplotlib
 pytest
 ipykernel
 nbconvert
+threadpoolctl>=3.1  # limits native thread pools in batch workers
