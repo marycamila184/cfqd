@@ -1,0 +1,22 @@
+# Simulation with known routes (configs/simulation.yaml, frozen 2026-11-20): route recall of
+# the GA family vs the QD family. simulation_shuffled = descriptor groups NOT aligned with
+# the routes. Methods and variation exactly as in main.yaml.
+name: simulation_routes
+datasets: [simulation, simulation_shuffled]
+models: [lr, rf, nn]
+methods:
+  ga:               &variation {batch_size: 50, n_init: 200, discrete_step: true, p_revert: 0.1, skip_duplicates: true}
+  ga_sharing:       *variation
+  moc_shared:       *variation
+  map_elites:       *variation
+  ns:               *variation
+  nslc:             *variation
+  surprise:         *variation
+  novelty_surprise: *variation
+seeds: [0, 1, 2, 3, 4]
+budgets: [500, 2000, 10000]
+n_instances: 20
+effort_edges: [0.1, 0.25, 0.5, 1.0]
+plausibility: true
+fitness: plausible          # 1 / (1 + distance to x + distance to the closest real favorable point), shared by all methods
+out: results/simulation_routes

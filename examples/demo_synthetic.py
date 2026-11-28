@@ -66,8 +66,8 @@ for budget in (1000, 5000):
     append_csv(to_frame(res, spec, dataset="synthetic", model="rf", seed=0,
                         instance_id=idx, budget=budget), "results/demo.csv")
 
-# Projecting a baseline onto the same grid: here a dummy "baseline" = any 5 elites.
+# Projecting another method onto the same grid: here a dummy set = any 5 elites.
 baseline = GridArchive(desc, x)
 baseline.add_many(cfs[:5])
-print(f"\nBaseline projected onto the grid: coverage={baseline.coverage():.2f}")
+print(f"\nOther set projected onto the grid: coverage={baseline.coverage():.2f}")
 print("Results written to results/demo.csv")

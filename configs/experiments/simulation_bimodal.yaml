@@ -1,0 +1,23 @@
+# Bimodal simulation (configs/simulation_bimodal.yaml, frozen 2026-11-28): a wide far box
+# (local optimum, pulls the gradient) and a narrow near box behind a moat (global optimum).
+# Does GA selection end in the local optimum where QD selection also finds the global one?
+# Methods and variation exactly as in main.yaml.
+name: simulation_bimodal
+datasets: [simulation_bimodal]
+models: [lr, rf, nn]
+methods:
+  ga:               &variation {batch_size: 50, n_init: 200, discrete_step: true, p_revert: 0.1, skip_duplicates: true}
+  ga_sharing:       *variation
+  moc_shared:       *variation
+  map_elites:       *variation
+  ns:               *variation
+  nslc:             *variation
+  surprise:         *variation
+  novelty_surprise: *variation
+seeds: [0, 1, 2, 3, 4]
+budgets: [500, 2000, 10000]
+n_instances: 20
+effort_edges: [0.1, 0.25, 0.5, 1.0]
+plausibility: true
+fitness: plausible          # 1 / (1 + distance to x + distance to the closest real favorable point), shared by all methods
+out: results/simulation_bimodal

@@ -11,16 +11,15 @@ from .schema import Constraint, DatasetSpec
 
 
 def guidotti_distance(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) -> float:
-    """MAD-weighted L1 on numeric features + fraction of differing categorical features."""
-    num = [j for j, f in enumerate(spec.features) if not f.is_categorical]
-    cat = [j for j, f in enumerate(spec.features) if f.is_categorical]
-    d_num = 0.0
-    if num:
-        mads = np.array([spec.features[j].mad or 1.0 for j in num])
-        d_num = float(np.mean(np.abs(x[num] - x_cf[num]) / mads))
-    d_cat = float(np.mean(x[cat] != x_cf[cat])) if cat else 0.0
-    w_num, w_cat = len(num) / spec.d, len(cat) / spec.d
-    return w_num * d_num + w_cat * d_cat
+    """Guidotti (2024) distance: (1/d) * [sum of |change| / MAD over numeric AND ordinal
+    features + number of differing nominal features]. Ordinals count levels (moving 3
+    levels costs 3 times moving 1), assuming equally spaced levels; before 2026-11-28
+    they counted as a 0/1 mismatch, like nominals."""
+    nom = np.array([f.is_nominal for f in spec.features])
+    mads = np.array([f.mad or 1.0 for f in spec.features])
+    d_num = float(np.sum(np.abs(x[~nom] - x_cf[~nom]) / mads[~nom]))
+    d_nom = float(np.sum(x[nom] != x_cf[nom]))
+    return (d_num + d_nom) / spec.d
 
 
 def l0(x: np.ndarray, x_cf: np.ndarray) -> int:

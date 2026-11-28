@@ -1,0 +1,30 @@
+# Main experiment: does replacing GA selection by QD selection, with EVERYTHING else
+# fixed, keep or improve the counterfactuals?
+#   python scripts/run_batch.py --config configs/experiments/main.yaml --dry-run
+#   python scripts/run_batch.py --config configs/experiments/main.yaml --jobs 22
+#
+# Every method runs on the shared pipeline (cfqd/methods/_qd.py): same initial population,
+# operators, fitness, validity-as-constraint and query budget. The YAML anchor &variation
+# makes the variation parameters literally identical for all of them; only selection differs.
+# Operator options chosen on a pilot (MAP-Elites coverage 0.41 -> 0.45, redundancy 3.4 -> 2.8).
+name: main
+datasets: [german_credit, adult, heloc, gmc, compas_guidotti]
+models: [lr, rf, nn]
+methods:
+  # GA family: the optimizer being replaced
+  ga:               &variation {batch_size: 50, n_init: 200, discrete_step: true, p_revert: 0.1, skip_duplicates: true}
+  ga_sharing:       *variation
+  moc_shared:       *variation
+  # QD family: its replacements (MAP-Elites is the only one that sees the grid)
+  map_elites:       *variation
+  ns:               *variation
+  nslc:             *variation
+  surprise:         *variation
+  novelty_surprise: *variation
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+budgets: [500, 1000, 2000, 5000, 10000]
+n_instances: 20
+effort_edges: [0.1, 0.25, 0.5, 1.0]
+plausibility: true
+fitness: plausible          # 1 / (1 + distance to x + distance to the closest real favorable point), shared by all methods
+out: results/main

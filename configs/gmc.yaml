@@ -1,9 +1,12 @@
 # Give Me Some Credit (Kaggle 2011), via OpenML 45577 (original column names;
 # OpenML 46929 is the same data curated for TabArena, with the target renamed).
 # Preprocessing:
-#   - rows with missing MonthlyIncome / NumberOfDependents dropped (as in CARLA,
-#     keeps the CARLA success rates comparable)
+#   - rows with missing MonthlyIncome / NumberOfDependents dropped (as in CARLA)
 #   - rows with the 96/98 error codes in the past-due counters dropped
+#   - rows with MonthlyIncome <= 1 dropped (2026-11-28, ~1.9% of rows): there
+#     DebtRatio = debt / income is the absolute debt, not a ratio (63% of the
+#     rows with DebtRatio > 2). Kept, they stretched the range to 1,782 and made
+#     every DebtRatio mutation a jump of ~178; dropped, the 99.5% cap is ~3.1
 #   - heavy tails (RevolvingUtilization up to 50,708; DebtRatio up to 329,664)
 #     winsorized at the 99.5th percentile, otherwise "range from the data"
 #     makes the mutation step meaningless (sigma = 0.1 * range)
@@ -19,6 +22,7 @@ source:
 preprocessing:
   winsorize_upper: {quantile: 0.995, columns: [RevolvingUtilizationOfUnsecuredLines, DebtRatio, MonthlyIncome]}
   drop_codes: {values: [96, 98], columns: [NumberOfTime30-59DaysPastDueNotWorse, NumberOfTimes90DaysLate, NumberOfTime60-89DaysPastDueNotWorse]}
+  drop_at_most: {MonthlyIncome: 1}
   max_rows: null
 groups: [utilization_debt, credit_lines, income_dependents]
 ungrouped: [age]

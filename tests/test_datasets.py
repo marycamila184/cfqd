@@ -104,3 +104,29 @@ def test_sentinel_is_frozen_and_never_entered(sentinel_spec):
     assert constraint_violations(x_ok, np.array([-1.0, 2.0, 0.0]), sentinel_spec) == 1
     assert constraint_violations(x_na, np.array([5.0, 2.0, 1.0]), sentinel_spec) == 1
     assert repair(np.array([-1.0, 2.0, 0.0]), x_ok, sentinel_spec)[0] == 4.0
+
+
+def test_gmc_drops_rows_with_income_at_most_one_before_winsorizing(tmp_path, monkeypatch):
+    """MonthlyIncome <= 1 turns DebtRatio into the absolute debt (debt / 1): those rows
+    are dropped, and the winsorization caps are computed on the cleaned data."""
+    import pandas as pd
+    cfg = D.load_config("gmc")
+    assert cfg["preprocessing"]["drop_at_most"] == {"MonthlyIncome": 1}
+    rng = np.random.default_rng(0)
+    n = 400
+    cols = [f["name"] for f in cfg["features"]]
+    df = pd.DataFrame({c: rng.integers(0, 5, n).astype(float) for c in cols})
+    df["MonthlyIncome"] = rng.uniform(1000, 9000, n)
+    df["DebtRatio"] = rng.uniform(0, 1, n)
+    bad = np.arange(n) < 20
+    df.loc[bad, "MonthlyIncome"] = np.where(np.arange(20) % 2, 0.0, 1.0)
+    df.loc[bad, "DebtRatio"] = 3000.0                 # debt / 1
+    df[cfg["target"]] = rng.integers(0, 2, n)
+    (tmp_path / "frame.parquet").parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(tmp_path / "frame.parquet")
+    monkeypatch.setattr(D, "raw_dir", lambda c: tmp_path)
+    meta = {}
+    out = D._prep_gmc(cfg, meta)
+    assert len(out) == n - 20 and (out["MonthlyIncome"] > 1).all()
+    assert meta["rows_dropped_at_most"] == {"MonthlyIncome": 20}
+    assert out["DebtRatio"].max() <= 1.0

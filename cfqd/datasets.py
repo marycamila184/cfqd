@@ -370,7 +370,14 @@ def _prep_gmc(cfg: dict, meta: dict) -> pd.DataFrame:
         bad = df[dc["columns"]].isin(dc["values"]).any(axis=1)
         df = df[~bad].reset_index(drop=True)
         meta["rows_dropped_error_codes"] = int(bad.sum())
-    w = pp.get("winsorize_upper")
+    dm = pp.get("drop_at_most")   # {column: value}: drop rows with column <= value
+    if dm:
+        meta["rows_dropped_at_most"] = {}
+        for c, v in dm.items():
+            bad = df[c] <= v
+            meta["rows_dropped_at_most"][c] = int(bad.sum())
+            df = df[~bad].reset_index(drop=True)
+    w = pp.get("winsorize_upper")   # after the drops: caps come from the cleaned data
     if w:
         meta["winsorize_upper"] = {}
         for c in w["columns"]:

@@ -52,6 +52,10 @@ class Feature:
         return self.ftype != FeatureType.NUMERIC
 
     @property
+    def is_nominal(self) -> bool:
+        return self.ftype == FeatureType.NOMINAL
+
+    @property
     def mutable(self) -> bool:
         return not self.constraint.frozen
 

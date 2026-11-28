@@ -1,15 +1,20 @@
-# Smoke test: whole pipeline on German Credit in a few minutes.
-#   python scripts/run_batch.py --config configs/experiments/smoke.yaml
+# Smoke test: whole pipeline, every method, on German Credit in a few minutes.
+#   python scripts/run_batch.py --config configs/experiments/smoke.yaml --jobs 8
 name: smoke
 datasets: [german_credit]
 models: [lr, rf, nn]
 methods:
-  map_elites: {}
-  dice_genetic: {total_cfs: 10}
-  wachter: {}
-  face_knn: {}
+  ga:               &variation {batch_size: 50, n_init: 200, discrete_step: true, p_revert: 0.1, skip_duplicates: true}
+  ga_sharing:       *variation
+  moc_shared:       *variation
+  map_elites:       *variation
+  ns:               *variation
+  nslc:             *variation
+  surprise:         *variation
+  novelty_surprise: *variation
 seeds: [0]
 budgets: [500, 2000]
 n_instances: 3
-train_predictions: free
+plausibility: true
+fitness: plausible          # 1 / (1 + distance to x + distance to the closest real favorable point), shared by all methods
 out: results/smoke

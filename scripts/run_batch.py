@@ -2,7 +2,7 @@
 
     python scripts/run_batch.py --config configs/experiments/smoke.yaml --dry-run
     python scripts/run_batch.py --config configs/experiments/v1.yaml --jobs 4
-    python scripts/run_batch.py --config configs/experiments/v1.yaml --only dataset=german_credit method=wachter
+    python scripts/run_batch.py --config configs/experiments/main.yaml --only dataset=german_credit method=ga
 
 Resumable: configurations whose output files exist are skipped (use --force to redo).
 """

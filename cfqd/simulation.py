@@ -58,6 +58,8 @@ def _layout(p: dict):
 
 def expand_config(cfg: dict) -> dict:
     """Fill features/groups of a synthetic config from its generator parameters."""
+    if (cfg.get("generator") or {}).get("kind") == "bimodal":
+        return _expand_bimodal(cfg)
     p = {**DEFAULTS, **(cfg.get("generator") or {})}
     names, routes, signs, thr, noise, immut = _layout(p)
     K = p["n_routes"]
@@ -120,6 +122,8 @@ class GroundTruth:
 
 
 def generate(params: dict) -> tuple[pd.DataFrame, dict]:
+    if (params or {}).get("kind") == "bimodal":
+        return _generate_bimodal(params)
     p = {**DEFAULTS, **(params or {})}
     names, routes, signs, thr, noise, immut = _layout(p)
     rng = np.random.default_rng(p["seed"])
@@ -144,3 +148,169 @@ def generate(params: dict) -> tuple[pd.DataFrame, dict]:
                 ground_truth=dict(routes=routes, signs=signs, thresholds=thr),
                 favorable_share_by_route=[round(float(s), 3) for s in route_share])
     return df, meta
+
+
+# ==================================================================== bimodal
+"""Bimodal simulation: a local and a global optimum (professor's suggestion).
+
+The favorable class is the union of two boxes in the (f_a, f_b) plane:
+
+  wide    far along f_a, large: most favorable points, so it dominates the learned
+          probability around the base cloud and pulls the gradient (LOCAL optimum)
+  narrow  nearer along f_b, small: for instances near the origin it is the CLOSEST
+          favorable region (GLOBAL optimum), but its pull does not reach them
+
+The MOAT is what makes the narrow box a trap for gradient methods: ``moat_share`` of
+the points are drawn in a band of width ``moat_width`` around the narrow box (all
+unfavorable by the label rule). Moving from x toward the narrow box first LOWERS the
+predicted probability, so the gradient leads to the wide box, while the narrow box
+stays the closest favorable region. Without it the NN's gradient pointed to the narrow
+box in 80-97% of the instances where it is optimal (calibration of 2026-11-28).
+
+A method that follows the model's gradient from x should end in the wide box; the
+question is whether QD methods also find the narrow one. Because the boxes are
+known, the optimal (minimal Guidotti) distance to each one is exact for every
+instance, so we can say which mode is optimal and how far each method is from it.
+
+Label rule (on the TRUE boxes, not the model)::
+
+    margin_m(x) = min_j (half_m[j] - |x[j] - center_m[j]|)      j in {f_a, f_b}
+    y = 1  iff  max_m (margin_m(x) + eps_m) > 0,   eps_m ~ N(0, label_noise)
+"""
+
+BIMODAL_DEFAULTS = dict(kind="bimodal", seed=20261128, n_samples=6000, base_fraction=0.6,
+                        n_noise=2, n_immutable=1,
+                        wide_center=[3.0, 0.0], wide_half=[1.0, 2.0],
+                        narrow_center=[0.0, 1.7], narrow_half=[0.35, 0.35],
+                        narrow_share=0.3, spread=1.5, label_noise=0.05,
+                        moat_width=0.0, moat_share=0.0)
+MODES = ("wide", "narrow")
+
+
+def _bimodal_layout(p: dict):
+    noise = [f"noise_{i}" for i in range(p["n_noise"])]
+    immut = [f"immutable_{i}" for i in range(p["n_immutable"])]
+    return ["f_a", "f_b"] + noise + immut, noise, immut
+
+
+def _expand_bimodal(cfg: dict) -> dict:
+    p = {**BIMODAL_DEFAULTS, **(cfg.get("generator") or {})}
+    names, noise, immut = _bimodal_layout(p)
+    feats = [dict(name="f_a", type="numeric", constraint="free", group="a"),
+             dict(name="f_b", type="numeric", constraint="free", group="b")]
+    feats += [dict(name=n, type="numeric", constraint="free") for n in noise]
+    feats += [dict(name=n, type="numeric", constraint="immutable") for n in immut]
+    return {**cfg, "generator": p, "groups": ["a", "b"], "ungrouped": list(noise),
+            "features": feats, "target": cfg.get("target", "y"),
+            "favorable_class": cfg.get("favorable_class", 1)}
+
+
+def _box(p: dict, mode: str) -> dict:
+    return dict(center=[float(v) for v in p[f"{mode}_center"]], half=[float(v) for v in p[f"{mode}_half"]])
+
+
+def _generate_bimodal(params: dict) -> tuple[pd.DataFrame, dict]:
+    p = {**BIMODAL_DEFAULTS, **(params or {})}
+    names, _, _ = _bimodal_layout(p)
+    rng = np.random.default_rng(p["seed"])
+    n, d = p["n_samples"], len(names)
+    n_base = int(round(p["base_fraction"] * n))
+    n_narrow = int(round(p["narrow_share"] * (n - n_base)))
+    counts = {"wide": n - n_base - n_narrow, "narrow": n_narrow}
+    n_moat = int(round(p["moat_share"] * n))       # taken from the base cloud: n stays fixed
+    X = [rng.normal(0, 1, (n_base - n_moat, d))]
+    if n_moat:
+        X.append(_moat_points(_box(p, "narrow"), p["moat_width"], n_moat, d, rng))
+    for mode in MODES:
+        b = _box(p, mode)
+        Xm = rng.normal(0, 1, (counts[mode], d))
+        for j in (0, 1):   # uniform over the box widened by `spread`, so points cross its boundary
+            h = b["half"][j] * p["spread"]
+            Xm[:, j] = rng.uniform(b["center"][j] - h, b["center"][j] + h, counts[mode])
+        X.append(Xm)
+    X = np.vstack(X)
+    truth = BimodalTruth(_box(p, "wide"), _box(p, "narrow"))
+    eps = rng.normal(0, p["label_noise"], (len(X), 2))
+    y = ((truth.margins(X) + eps).max(axis=1) > 0).astype(int)
+    df = pd.DataFrame(X, columns=names)
+    df["y"] = y
+    df = df.sample(frac=1.0, random_state=p["seed"]).reset_index(drop=True)
+    inside = truth.margins(X[y == 1]).argmax(axis=1)
+    share = {m: round(float(np.mean(inside == i)), 3) for i, m in enumerate(MODES)}
+    meta = dict(generator=p, generator_hash=params_hash(p),
+                ground_truth=dict(kind="bimodal", wide=_box(p, "wide"), narrow=_box(p, "narrow")),
+                favorable_share_by_mode=share)
+    return df, meta
+
+
+def _moat_points(box: dict, width: float, n: int, d: int, rng) -> np.ndarray:
+    """n points uniform in the band 0 < max_j(|x_j - c_j| - h_j) <= width around the box
+    (rejection sampling), other features N(0, 1)."""
+    c, h = np.array(box["center"]), np.array(box["half"])
+    out = []
+    while sum(len(o) for o in out) < n:
+        P = rng.uniform(c - h - width, c + h + width, size=(4 * n, 2))
+        gap = (np.abs(P - c) - h).max(axis=1)
+        out.append(P[(gap > 0) & (gap <= width)])
+    ab = np.vstack(out)[:n]
+    Xm = rng.normal(0, 1, (n, d))
+    Xm[:, :2] = ab
+    return Xm
+
+
+class BimodalTruth:
+    """Known favorable boxes; MAD-weighted distances match metrics.guidotti_distance
+    (all simulation features are numeric: distance = mean_j |delta_j| / MAD_j)."""
+
+    def __init__(self, wide: dict, narrow: dict, mads: np.ndarray | None = None, d: int | None = None):
+        self.boxes = {"wide": wide, "narrow": narrow}
+        self.mads, self.d = mads, d
+
+    def margins(self, X: np.ndarray) -> np.ndarray:
+        X = np.atleast_2d(X)
+        cols = []
+        for m in MODES:
+            c, h = np.array(self.boxes[m]["center"]), np.array(self.boxes[m]["half"])
+            cols.append((h - np.abs(X[:, :2] - c)).min(axis=1))
+        return np.column_stack(cols)
+
+    def label(self, X: np.ndarray) -> np.ndarray:
+        return (self.margins(X).max(axis=1) > 0).astype(int)
+
+    def optimal_distances(self, x: np.ndarray) -> dict:
+        """Minimal Guidotti distance from x to each box (only f_a and f_b move)."""
+        out = {}
+        for m in MODES:
+            c, h = np.array(self.boxes[m]["center"]), np.array(self.boxes[m]["half"])
+            gap = np.maximum(np.abs(x[:2] - c) - h, 0.0)
+            out[m] = float(np.sum(gap / self.mads[:2]) / self.d)
+        return out
+
+    def summary(self, x: np.ndarray, V: np.ndarray) -> dict:
+        """Per-instance metrics over the VALID counterfactuals V."""
+        opt = self.optimal_distances(x)
+        best = min(MODES, key=lambda m: opt[m])
+        M = self.margins(V) if len(V) else np.empty((0, 2))
+        hit = {m for i, m in enumerate(MODES) if (M[:, i] > 0).any()} if len(V) else set()
+        excess = np.nan
+        if best in hit and opt[best] > 0:
+            inside = V[M[:, MODES.index(best)] > 0]
+            dist = np.sum(np.abs(inside - x) / self.mads, axis=1) / self.d
+            excess = float(dist.min() / opt[best] - 1.0)
+        return dict(
+            n_modes=2, modes_found=len(hit), optimum_is_narrow=best == "narrow",
+            optimal_mode_found=best in hit, local_only=bool(hit) and best not in hit,
+            narrow_found="narrow" in hit, wide_found="wide" in hit, optimum_excess=excess,
+            cf_on_no_true_mode=int(np.sum(M.max(axis=1) <= 0)) if len(V) else 0)
+
+    @classmethod
+    def from_meta(cls, meta: dict, mads: np.ndarray, d: int) -> "BimodalTruth":
+        g = meta["ground_truth"]
+        return cls(g["wide"], g["narrow"], np.asarray(mads, dtype=float), int(d))
+
+
+def make_truth(meta: dict, spec):
+    """Ground truth of a synthetic dataset: known routes or the bimodal boxes."""
+    if meta["ground_truth"].get("kind") == "bimodal":
+        return BimodalTruth.from_meta(meta, np.array([f.mad for f in spec.features]), spec.d)
+    return GroundTruth.from_meta(meta)

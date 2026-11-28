@@ -1,10 +1,10 @@
 """Simulation study with known routes, quick run (plan, section 7).
 
 Builds the frozen synthetic dataset, trains the model and prints the route
-recall of each method on a few unfavorable instances. The full study runs
-through the batch script:
+recall of the GA family and the QD family on a few unfavorable instances. The
+full study runs through the batch script:
 
-    python scripts/run_batch.py --config configs/experiments/simulation.yaml
+    python scripts/run_batch.py --config configs/experiments/simulation_routes.yaml
 
 Run from the repository root:  python examples/simulation.py [--model nn] [--budget 5000]
 """
@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 
 from cfqd import CountingModel  # noqa: E402
 from cfqd import datasets as D, models as M  # noqa: E402
-from cfqd.methods import Dice, Face, MapElites, Wachter  # noqa: E402
+from cfqd.methods import GeneticSearch, GeneticSharing, MapElites, MocShared, NSLC, NoveltySearch  # noqa: E402
 from cfqd.simulation import GroundTruth  # noqa: E402
 
 ap = argparse.ArgumentParser()
@@ -36,9 +36,9 @@ cm = CountingModel(M.get_model(ds, a.model))
 print(f"{a.dataset}: generator hash {ds.meta['generator_hash']}, model {a.model} "
       f"acc={M.evaluate(cm.model, ds)['acc_test']:.3f}, thresholds={truth.thresholds}")
 
-methods = [MapElites(), Dice(ds.X_train, ds.y_train, ds.spec), Face(ds.X_train)]
-if a.model != "rf":
-    methods.append(Wachter())
+variation = dict(discrete_step=True, p_revert=0.1, skip_duplicates=True)   # as in the configs
+methods = [GeneticSearch(**variation), GeneticSharing(**variation), MocShared(ds.X_train, **variation),
+           MapElites(**variation), NoveltySearch(**variation), NSLC(**variation)]
 pos = np.flatnonzero(cm.predict_uncounted(ds.X_test) == 0)[: a.n]
 for m in methods:
     recall, near, far = [], [], []

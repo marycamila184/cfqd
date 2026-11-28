@@ -1,8 +1,8 @@
 """Grid archive of elites (strategy × effort).
 
-Used by MAP-Elites and also to PROJECT the counterfactuals of the baselines
-(DiCE, Wachter, FACE, MOC) onto the same grid, so that coverage and QD-score
-are computed for every method.
+Used by MAP-Elites and also to PROJECT the counterfactuals of every other method
+(the GA family, NS, NSLC, surprise) onto the same grid, so that coverage and
+QD-score are computed for every method.
 """
 from __future__ import annotations
 
@@ -22,9 +22,11 @@ class Elite:
 
 
 class GridArchive:
-    def __init__(self, descriptor: Descriptor, x_orig: np.ndarray):
+    def __init__(self, descriptor: Descriptor, x_orig: np.ndarray, fitness=None):
+        """fitness: a cfqd.fitness.Fitness; None = the original proximity fitness."""
         self.desc = descriptor
         self.x_orig = x_orig
+        self.fitness = fitness
         self.cells: dict[tuple, Elite] = {}
 
     def __len__(self) -> int:
@@ -36,7 +38,8 @@ class GridArchive:
         if all(s == 0 for s in strat):
             return False
         key = (strat, eff)
-        fit = fitness(self.x_orig, x_cf, self.desc.spec)
+        fit = (float(self.fitness(self.x_orig, x_cf)[0]) if self.fitness is not None
+               else fitness(self.x_orig, x_cf, self.desc.spec))
         cur = self.cells.get(key)
         if cur is None or fit > cur.fitness:
             self.cells[key] = Elite(x_cf.copy(), fit, found_at)

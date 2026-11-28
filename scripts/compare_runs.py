@@ -3,10 +3,8 @@
     python scripts/compare_runs.py --old RUN_DIR --new RUN_DIR [--out FILE.csv]
 
 For every configuration present in both runs, the summaries are merged on (instance_id, budget)
-and every result column is compared except the timing (``seconds``). Rows of ``dice_random``
-that the C9 fix changes on purpose are counted apart: budgets below 2,021 (smaller sample size)
-and rows where the new run used the anytime fallback (the old run was cut by the budget and
-returned nothing). Prints one line per (dataset, method, code version of the old run).
+and every result column is compared except the timing (``seconds``). Prints one line per
+(dataset, method, code version of the old run).
 """
 from __future__ import annotations
 
@@ -54,10 +52,7 @@ def compare(old_dir: Path, new_dir: Path) -> pd.DataFrame:
         unmatched = int((m["_merge"] != "both").sum())
         m = m[m["_merge"] == "both"]
         method = new["method"].iloc[0]
-        expected = np.zeros(len(m), dtype=bool)
-        if method == "dice_random":
-            expected = (m["budget"] < 2021).to_numpy() | m["anytime_fallback_new"].astype(bool).to_numpy()
-        cmp = m[~expected]
+        cmp = m
         bad = np.zeros(len(cmp), dtype=bool)
         cols_bad = []
         for c in COLS:
@@ -67,7 +62,7 @@ def compare(old_dir: Path, new_dir: Path) -> pd.DataFrame:
                 bad |= d
         rows.append(dict(key=f.stem, dataset=new["dataset"].iloc[0], model=new["model"].iloc[0],
                          method=method, seed=int(new["seed"].iloc[0]), old_code=codes.get(f.stem),
-                         rows=len(m), unmatched=unmatched, expected_change=int(expected.sum()),
+                         rows=len(m), unmatched=unmatched,
                          compared=len(cmp), differing=int(bad.sum()), columns=" ".join(cols_bad)))
     return pd.DataFrame(rows)
 
@@ -78,18 +73,16 @@ def report(df: pd.DataFrame) -> str:
     df = df.assign(identical=(df["differing"] == 0) & (df["unmatched"] == 0))
     g = df.groupby(["dataset", "method", "old_code"]).agg(
         configs=("key", "size"), identical=("identical", "sum"),
-        rows_compared=("compared", "sum"), rows_differing=("differing", "sum"),
-        expected_change=("expected_change", "sum")).reset_index()
+        rows_compared=("compared", "sum"), rows_differing=("differing", "sum")).reset_index()
     lines = [g.to_string(index=False), "",
              f"TOTAL: {int(df['identical'].sum())}/{len(df)} configurations identical; "
-             f"{int(df['differing'].sum())} of {int(df['compared'].sum())} compared rows differ; "
-             f"{int(df['expected_change'].sum())} dice_random rows changed on purpose (C9)"]
+             f"{int(df['differing'].sum())} of {int(df['compared'].sum())} compared rows differ"]
     return "\n".join(lines)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--old", required=True, help="e.g. results/full_rerun")
+    ap.add_argument("--old", required=True, help="e.g. results/main")
     ap.add_argument("--new", required=True)
     ap.add_argument("--out", help="CSV with one line per configuration")
     a = ap.parse_args(argv)

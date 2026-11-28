@@ -58,3 +58,27 @@ def test_budget():
     with pytest.raises(BudgetExceeded):
         m.predict(np.zeros((3, 2)))
     assert m.n_queries == 8
+
+
+def test_ordinal_distance_counts_levels_like_a_numeric(spec):
+    """Ordinals cost |levels changed| / MAD (as numerics), not a 0/1 mismatch:
+    moving 3 levels costs 3 times moving 1. Nominals stay 0/1."""
+    x = np.array([5.0, 0.0, 1.0, 30.0])
+    one, three = x.copy(), x.copy()
+    one[1], three[1] = 1.0, 3.0
+    mad = spec.features[1].mad
+    assert guidotti_distance(x, one, spec) == pytest.approx(1 / mad / spec.d)
+    assert guidotti_distance(x, three, spec) == pytest.approx(3 * guidotti_distance(x, one, spec))
+    nom_a, nom_b = x.copy(), x.copy()
+    nom_a[2], nom_b[2] = 2.0, 3.0
+    assert guidotti_distance(x, nom_a, spec) == guidotti_distance(x, nom_b, spec) == pytest.approx(1 / spec.d)
+
+
+def test_all_distance_implementations_agree_on_ordinals(spec):
+    from cfqd.evaluation import guidotti_to_set
+    from cfqd.fitness import guidotti_space
+    x = np.array([5.0, 0.0, 1.0, 30.0])
+    R = np.array([[5.0, 3.0, 1.0, 30.0], [7.0, 1.0, 2.0, 30.0], [0.0, 4.0, 0.0, 20.0]])
+    want = [guidotti_distance(x, r, spec) for r in R]
+    assert np.allclose(guidotti_to_set(x, R, spec), want)
+    assert np.allclose(np.abs(guidotti_space(R, spec) - guidotti_space(x, spec)).sum(axis=1), want)

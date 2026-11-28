@@ -38,6 +38,7 @@ from . import datasets as D
 from . import models as M
 from .archive import GridArchive
 from .descriptor import Descriptor
+from .evaluation import AltGrid, Plausibility, count_diversity, select_k, shuffled_descriptors
 from .metrics import constraint_violations, guidotti_distance, l0, mean_pairwise_distance
 from .model import CountingModel
 from .results import to_frame
@@ -47,38 +48,56 @@ DEFAULT_BUDGETS = [500, 1000, 2000, 5000, 10000]
 
 
 # ================================================================ registry
+# Controlled comparison: every method runs on the shared pipeline of methods/_qd.py
+# (same initial population, operators, fitness, validity rule and budget); only the
+# selection mechanism differs. GA family = the optimizer being replaced; QD family =
+# its replacements.
 def _map_elites(p, ds, exp):
     from .methods import MapElites
-    p = {"effort_edges": exp.get("effort_edges"), **p}
+    p = {"effort_edges": exp.get("effort_edges"), "fitness": shared_fitness(ds, exp), **p}
     return MapElites(**p)
 
 
-def _dice(method):
+def _population(cls_name, **fixed):
     def make(p, ds, exp):
-        from .methods import Dice
-        p = {"train_predictions": exp.get("train_predictions", "free"), **p}
-        return Dice(ds.X_train, ds.y_train, ds.spec, method=method, **p)
+        from . import methods
+        return getattr(methods, cls_name)(**{**fixed, "fitness": shared_fitness(ds, exp), **p})
     return make
 
 
-def _wachter(p, ds, exp):
-    from .methods import Wachter
-    return Wachter(**p)
+def _moc_shared(p, ds, exp):
+    from .methods import MocShared
+    return MocShared(ds.X_train, **{"fitness": shared_fitness(ds, exp), **p})
 
 
-def _face(p, ds, exp):
-    from .methods import Face
-    p = {"train_predictions": exp.get("train_predictions", "free"), **p}
-    return Face(ds.X_train, **p)
+_FITNESS: dict = {}
 
 
-# name -> (factory, needs_gradient). NS, NSLC, surprise and MOC register here.
+def shared_fitness(ds, exp: dict):
+    """One Fitness per (dataset split, kind), shared by every method of the run.
+    exp["fitness"]: "proximity" (default, the original) or "plausible"."""
+    kind = exp.get("fitness", "proximity")
+    if kind == "proximity" or ds is None:
+        return None
+    key = (ds.name, ds.seed, kind)
+    if key not in _FITNESS:
+        from .fitness import Fitness
+        _FITNESS[key] = Fitness(ds.spec, kind, X_ref=ds.X_train[ds.y_train == ds.desired])
+    return _FITNESS[key]
+
+
+# name -> (factory, needs_gradient)
 REGISTRY = {
+    # GA family
+    "ga": (_population("GeneticSearch"), False),           # elitist GA: the mu fittest survive
+    "ga_sharing": (_population("GeneticSharing"), False),  # GA with niching (fitness sharing)
+    "moc_shared": (_moc_shared, False),                    # MOC's NSGA-II selection and objectives
+    # QD family
     "map_elites": (_map_elites, False),
-    "dice_genetic": (_dice("genetic"), False),
-    "dice_random": (_dice("random"), False),
-    "wachter": (_wachter, True),
-    "face_knn": (_face, False),
+    "ns": (_population("NoveltySearch"), False),
+    "nslc": (_population("NSLC"), False),
+    "surprise": (_population("SurpriseSearch", lam=0.0), False),
+    "novelty_surprise": (_population("SurpriseSearch", lam=0.5), False),
 }
 
 
@@ -114,7 +133,6 @@ def load_experiment(path: str | Path) -> dict:
     exp.setdefault("budgets", DEFAULT_BUDGETS)
     exp.setdefault("n_instances", 10)
     exp.setdefault("out", "results")
-    exp.setdefault("train_predictions", "free")
     exp.setdefault("model_params", {})
     exp["methods"] = {k: (v or {}) for k, v in exp["methods"].items()}
     unknown = set(exp["methods"]) - set(REGISTRY)
@@ -182,13 +200,16 @@ def redundancy_batch(cm: CountingModel, x: np.ndarray, cfs: np.ndarray, desired:
     return out
 
 
-def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None) -> dict:
+K_MATCHED = (1, 5, 10)
+
+
+def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=None, fitness=None) -> dict:
     cfs = np.asarray(res.cfs, dtype=float)
     if cfs.size == 0:
         cfs = np.empty((0, spec.d))
     valid = cm.predict_uncounted(cfs) == desired if len(cfs) else np.zeros(0, bool)
     V = cfs[valid]
-    arch = GridArchive(desc, x)
+    arch = GridArchive(desc, x, fitness=fitness)
     arch.add_many(V)
     dists = np.array([guidotti_distance(x, c, spec) for c in V])
     row = dict(
@@ -206,6 +227,49 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None) -> dict:
         n_queries=int(res.n_queries), seconds=float(res.seconds),
         anytime_fallback=bool(res.extra.get("anytime_fallback", False)),
     )
+    # Set-level metrics at the SAME k for every method (a GA returns <= mu, MAP-Elites one
+    # per filled cell), chosen by one grid-blind rule (evaluation.select_k); a normalized
+    # QD-score; plausibility.
+    nf = desc.n_feasible_cells
+    row["qd_score_norm"] = row["qd_score"] / nf if nf else np.nan
+    pc = plaus.per_cf(V) if (plaus is not None and len(V)) else None
+    alt = AltGrid(spec)
+    for k in K_MATCHED:
+        idx = select_k(V, x, spec, k)
+        Vk = V[idx]
+        ak = GridArchive(desc, x, fitness=fitness)
+        ak.add_many(Vk)
+        row[f"coverage_at_{k}"] = ak.coverage() if nf else np.nan
+        row[f"n_cells_at_{k}"] = len(ak)
+        row[f"n_strategies_at_{k}"] = ak.n_strategies()
+        row[f"coverage_alt_at_{k}"] = alt.coverage(x, Vk)
+        row[f"dist_mean_at_{k}"] = float(dists[idx].mean()) if len(idx) else np.nan
+        row[f"l0_mean_at_{k}"] = float(np.mean([l0(x, c) for c in Vk])) if len(idx) else np.nan
+        row[f"diversity_at_{k}"] = mean_pairwise_distance(Vk, spec) if len(idx) > 1 else np.nan
+        row[f"count_diversity_at_{k}"] = count_diversity(Vk)
+        row[f"implausibility_mean_at_{k}"] = float(pc["implausibility"][idx].mean()) if pc else np.nan
+        row[f"lof_outlier_frac_at_{k}"] = float(pc["lof_outlier"][idx].mean()) if pc else np.nan
+    # Coverage that does not reward far or implausible counterfactuals, and coverage on
+    # grids no method searched with (the alternative grid; reshuffled groups).
+    top = desc.n_effort - 1
+    closed = {key for key in arch.cells if key[1] < top}
+    n_closed = len(desc.feasible_strategies()) * top
+    row["coverage_closed"] = len(closed) / n_closed if n_closed else np.nan
+    if pc is not None:
+        ap = GridArchive(desc, x)
+        ap.add_many(V[~pc["lof_outlier"]])
+        row["coverage_plausible"] = ap.coverage() if nf else np.nan
+    else:
+        row["coverage_plausible"] = np.nan
+    row["coverage_alt"] = alt.coverage(x, V)
+    covs = []
+    for d in shuffled_descriptors(spec, n=5, seed=0, effort_edges=list(desc.effort_edges)):
+        a = GridArchive(d, x)
+        a.add_many(V)
+        covs.append(a.coverage() if d.n_feasible_cells else np.nan)
+    row["coverage_shuffled"] = float(np.nanmean(covs)) if covs else np.nan
+    if plaus is not None:
+        row.update(plaus.summary(V))
     if truth is not None:
         row.update(truth.summary(x, V))
     return row
@@ -240,8 +304,10 @@ def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     desc = Descriptor(ds.spec, exp.get("effort_edges"))
     truth = None
     if ds.cfg["source"]["kind"] == "synthetic":
-        from .simulation import GroundTruth
-        truth = GroundTruth.from_meta(ds.meta)
+        from .simulation import make_truth
+        truth = make_truth(ds.meta, ds.spec)
+    plaus = (Plausibility(ds.X_train, ds.y_train, cm, ds.spec, ds.desired, seed=key.seed)
+             if exp.get("plausibility", True) else None)
     positions = select_instances(ds, cm, exp["n_instances"], key.seed)
     cf_frames, rows = [], []
     for pos in positions:
@@ -256,7 +322,8 @@ def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
                                           seed=key.seed, instance_id=row_id, budget=int(b)))
             r = dict(dataset=key.dataset, model=key.model, method=key.method, seed=key.seed,
                      instance_id=row_id, budget=int(b))
-            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, truth))
+            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, truth, plaus,
+                               shared_fitness(ds, exp)))
             rows.append(r)
         if verbose:
             print(f"  {key.stem} instance {row_id} done", flush=True)
@@ -271,7 +338,7 @@ def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
         key=key.stem, dataset=key.dataset, model=key.model, method=key.method, seed=key.seed,
         budgets=sorted(exp["budgets"]), n_instances=len(positions),
         method_params=exp["methods"][key.method], effort_edges=list(desc.effort_edges),
-        train_predictions=exp.get("train_predictions"), code=code_version(),
+        fitness=exp.get("fitness", "proximity"), code=code_version(),
         dataset_md5=ds.meta.get("source", {}).get("md5"),
         generator_hash=ds.meta.get("generator_hash"), seconds=round(time.perf_counter() - t0, 2),
         python=platform.python_version(), torch=torch.__version__,
