@@ -56,11 +56,19 @@ def constraint_violations(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) ->
 
 
 def mean_pairwise_distance(cfs: np.ndarray, spec: DatasetSpec) -> float:
-    k = len(cfs)
+    """Mean Guidotti distance over all pairs; one vectorized row at a time (O(k) memory),
+    since a returned set can hold thousands of counterfactuals."""
+    C = np.asarray(cfs, dtype=float)
+    k = len(C)
     if k < 2:
         return 0.0
-    ds = [guidotti_distance(cfs[i], cfs[j], spec) for i in range(k) for j in range(i + 1, k)]
-    return float(np.mean(ds))
+    nom = np.array([f.is_nominal for f in spec.features])
+    w = 1.0 / np.array([f.mad or 1.0 for f in spec.features])[~nom]
+    num, cat = C[:, ~nom] * w, C[:, nom]
+    total = 0.0
+    for i in range(k - 1):
+        total += np.abs(num[i + 1:] - num[i]).sum() + (cat[i + 1:] != cat[i]).sum()
+    return float(total / spec.d / (k * (k - 1) / 2))
 
 
 def fitness(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) -> float:

@@ -4,17 +4,12 @@ name: smoke
 datasets: [german_credit]
 models: [lr, rf, nn]
 methods:
-  ga:               &variation {batch_size: 50, n_init: 200, discrete_step: true, p_revert: 0.1, skip_duplicates: true}
-  ga_sharing:       *variation
-  moc_shared:       *variation
-  map_elites:       *variation
-  ns:               *variation
-  nslc:             *variation
-  surprise:         *variation
-  novelty_surprise: *variation
+  # DiCE's and MOC's genetic search and their QD replacements are added here as they are
+  # implemented: dice_genetic, dice_map_elites, dice_ns, moc, moc_map_elites, moc_ns.
+  # No selection at all: the sanity floor (neighbors of x with 1-3 changes, every valid one kept).
+  random: {batch_size: 50}
 seeds: [0]
 budgets: [500, 2000]
 n_instances: 3
 plausibility: true
-fitness: plausible          # 1 / (1 + distance to x + distance to the closest real favorable point), shared by all methods
 out: results/smoke

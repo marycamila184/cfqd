@@ -9,24 +9,26 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 SURFACE, INK, INK_2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
-METHOD_COLORS = {          # fixed slots of the reference categorical palette (8 methods, 8 slots)
-    "map_elites": "#2a78d6",        # QD family
-    "ns": "#008300",
-    "nslc": "#6250d6",
-    "surprise": "#1baf7a",
-    "novelty_surprise": "#eda100",
-    "ga": "#eb6834",                # GA family
-    "ga_sharing": "#e87ba4",
-    "moc_shared": "#e34948",
+# Color follows the SELECTION (validated categorical slots), line style the BASE method:
+# DiCE solid, MOC dashed. So dice_ns and moc_ns share a hue and differ by line.
+SELECTION_COLORS = {"genetic": "#eb6834", "map_elites": "#2a78d6", "ns": "#008300"}
+BASE_STYLES = {"dice": "-", "moc": "--"}
+METHOD_SELECTION = {
+    "dice_genetic": ("dice", "genetic"), "dice_map_elites": ("dice", "map_elites"), "dice_ns": ("dice", "ns"),
+    "moc": ("moc", "genetic"), "moc_map_elites": ("moc", "map_elites"), "moc_ns": ("moc", "ns"),
 }
-GA_FAMILY = ("ga", "ga_sharing", "moc_shared")
+# Reference lines (no selection), not compared methods: neutral gray, no categorical slot.
+REFERENCE_STYLES = {"random": dict(color=INK_2, linestyle=":")}
 
 
 def method_style(m: str) -> dict:
-    """Color and line style of a method (GA family dashed); unknown methods raise instead of vanishing."""
-    if m not in METHOD_COLORS:
-        raise KeyError(f"no fixed color for method {m!r}: add it to METHOD_COLORS")
-    return dict(color=METHOD_COLORS[m], linestyle="--" if m in GA_FAMILY else "-")
+    """Color (selection) and line style (base method); unknown methods raise instead of vanishing."""
+    if m in REFERENCE_STYLES:
+        return dict(REFERENCE_STYLES[m])
+    if m not in METHOD_SELECTION:
+        raise KeyError(f"no fixed style for method {m!r}: add it to METHOD_SELECTION")
+    base, sel = METHOD_SELECTION[m]
+    return dict(color=SELECTION_COLORS[sel], linestyle=BASE_STYLES[base])
 
 
 MODEL_NAMES = {"lr": "Logistic regression", "rf": "Random forest", "nn": "Neural network"}
@@ -53,7 +55,7 @@ def budget_curves(summary: pd.DataFrame, metric: str, title: str, ylabel: str,
     for ax, f in zip(axes[0], facets):
         _style(ax)
         sub = g[g[facet] == f]
-        order = list(METHOD_COLORS)
+        order = list(METHOD_SELECTION) + list(REFERENCE_STYLES)
         present = set(sub["method"])
         for m in [k for k in order if k in present] + sorted(present - set(order)):
             s = sub[sub["method"] == m].sort_values("budget")

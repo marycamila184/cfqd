@@ -68,15 +68,15 @@ class Descriptor:
         return self.strategy(x_orig, x_cf), self.effort_bin(x_orig, x_cf)
 
     def vector(self, x_orig: np.ndarray, x_cf: np.ndarray) -> np.ndarray:
-        """Continuous behavior for NS, NSLC and surprise, which do NOT see the grid.
+        """Continuous behavior for the novelty-search replacements, which do NOT see the grid.
 
         Per group, the signed net change (the quantity whose sign gives the strategy
         state) and the fraction of the group's features that changed (so a change
         only in a nominal feature is visible); then tanh(effort).
         The effort is BOUNDED on purpose: with an unbounded effort dimension novelty
         keeps rewarding ever larger changes and NS drifts away from x (pilot of
-        2026-11-28, 4 datasets x 2 models x seeds 0-1: bounding raised NS coverage
-        0.19 -> 0.22, NSLC 0.18 -> 0.26 and cut implausibility by a third).
+        2026-11-28 on the earlier shared pipeline: bounding raised NS coverage
+        0.19 -> 0.22 and cut implausibility by a third).
         Length 2g + 1; all zeros for x_cf == x_orig.
         """
         stats = self._group_change(x_orig, x_cf)

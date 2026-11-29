@@ -10,7 +10,7 @@ import pytest
 from cfqd import Constraint, CountingModel, DatasetSpec, Feature, FeatureType
 from cfqd import models as M
 from cfqd.experiment import redundancy_batch
-from cfqd.methods import MapElites
+from cfqd.methods import RandomSearch
 from cfqd.metrics import redundancy
 
 
@@ -64,7 +64,7 @@ def test_torch_model_roundtrip(setup, tmp_path):
 def test_redundancy_batch_matches_reference(setup):
     X, y, spec, enc, lr, rf, x = setup
     cm = CountingModel(lr)
-    res = MapElites().explain(x, cm, spec, desired=1, budget=500, seed=0)
+    res = RandomSearch().explain(x, cm, spec, desired=1, budget=500, seed=0)
     assert len(res.cfs) > 0
     ref = [redundancy(cm, x, c, 1) for c in res.cfs]
     assert list(redundancy_batch(cm, x, res.cfs, 1)) == ref

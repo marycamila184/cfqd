@@ -1,6 +1,5 @@
-"""Evaluation of the controlled GA-vs-QD comparison: plausibility, yNN, k-matched
-selection, and coverage on grids that NO method searched with. Kept apart from
-metrics.py so the original metrics stay untouched.
+"""Evaluation shared by every method: plausibility, yNN, the k-matched subset
+(select_k), DiCE's count diversity and reshuffled descriptors.
 
 Plausibility (plan 5.5), measured on the VALID counterfactuals only:
   implausibility  Guidotti distance to the closest training point of the desired
@@ -98,34 +97,6 @@ def count_diversity(V: np.ndarray, tol: float = 1e-9) -> float:
         return np.nan
     diff = (np.abs(V[:, None, :] - V[None, :, :]) > tol).mean(axis=-1)
     return float(diff[np.triu_indices(n, k=1)].mean())
-
-
-class AltGrid:
-    """A second yardstick that no method searches with (MAP-Elites searches the
-    strategy x effort grid of descriptor.py). Cell = (which actionable groups changed,
-    direction ignored; number of changed features binned 1, 2, 3, 4+). If a method's
-    advantage holds here too, it is not an artifact of sharing the search grid."""
-
-    L0_BINS = 4
-
-    def __init__(self, spec: DatasetSpec):
-        self.spec = spec
-        self.groups = [g for g in spec.groups
-                       if any(spec.features[j].mutable for j in spec.group_indices(g))]
-
-    def cell(self, x: np.ndarray, x_cf: np.ndarray) -> tuple:
-        changed = np.abs(x_cf - x) > 1e-9
-        groups = tuple(int(changed[self.spec.group_indices(g)].any()) for g in self.groups)
-        return groups, int(min(changed.sum(), self.L0_BINS) - 1)
-
-    @property
-    def n_cells(self) -> int:
-        return (2 ** len(self.groups) - 1) * self.L0_BINS
-
-    def coverage(self, x: np.ndarray, V: np.ndarray) -> float:
-        cells = {self.cell(x, c) for c in V}
-        cells = {c for c in cells if any(c[0])}       # a change outside every group is not a strategy
-        return len(cells) / self.n_cells if self.n_cells else np.nan
 
 
 def shuffled_descriptors(spec: DatasetSpec, n: int = 5, seed: int = 0, effort_edges=None) -> list:

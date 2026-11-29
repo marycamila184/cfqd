@@ -10,9 +10,9 @@ import pytest
 
 from cfqd import Constraint, CountingModel, DatasetSpec, Descriptor, Feature, FeatureType
 from cfqd import models as M
-from cfqd.evaluation import AltGrid, Plausibility, count_diversity, select_k, shuffled_descriptors
+from cfqd.evaluation import Plausibility, count_diversity, select_k, shuffled_descriptors
 from cfqd.experiment import K_MATCHED, summarize
-from cfqd.methods import GeneticSearch, MapElites
+from cfqd.methods import RandomSearch
 
 
 @pytest.fixture(scope="module")
@@ -91,27 +91,7 @@ def test_count_diversity_is_the_share_of_differing_features_over_pairs():
     assert np.isnan(count_diversity(np.array([a])))
 
 
-# ------------------------------------------------- grids nobody searched with
-def test_alt_grid_ignores_direction_and_bins_the_number_of_changes(setup):
-    X, y, spec, lr, x = setup
-    g = AltGrid(spec)
-    up, down = x.copy(), x.copy()
-    up[0] += 5
-    down[0] -= 5
-    assert g.cell(x, up) == g.cell(x, down)        # same groups changed, direction ignored
-    two = up.copy()
-    two[1] += 1                                    # a second group, a second feature
-    assert g.cell(x, two) != g.cell(x, up)
-    many = two.copy()
-    many[2] += 1
-    many[3] = (x[3] + 1) % 4                       # 4 changed features -> the "4+" bin
-    assert g.cell(x, many)[1] == 3
-    five = many.copy()
-    five[4] += 1                                   # 5 changed features: still the "4+" bin
-    assert g.cell(x, five)[1] == 3
-    assert g.n_cells == (2 ** 3 - 1) * 4
-
-
+# ------------------------------------------------------- reshuffled groups
 def test_shuffled_descriptors_keep_group_sizes_and_are_deterministic(setup):
     X, y, spec, lr, x = setup
     a = shuffled_descriptors(spec, n=3, seed=0)
@@ -125,11 +105,10 @@ def test_shuffled_descriptors_keep_group_sizes_and_are_deterministic(setup):
 
 
 # ------------------------------------------------------------------ summarize
-@pytest.mark.parametrize("make", [lambda: MapElites(), lambda: GeneticSearch()])
-def test_summary_reports_controlled_comparison_metrics(setup, make):
+def test_summary_reports_set_metrics_at_k_and_plausibility(setup):
     X, y, spec, lr, x = setup
     cm = CountingModel(lr)
-    res = make().explain(x, cm, spec, desired=1, budget=1000, seed=0)
+    res = RandomSearch().explain(x, cm, spec, desired=1, budget=1000, seed=0)
     desc = Descriptor(spec)
     row = summarize(x, res, cm, spec, 1, desc, plaus=Plausibility(X, y, cm, spec, desired=1))
     for k in K_MATCHED:
@@ -137,33 +116,11 @@ def test_summary_reports_controlled_comparison_metrics(setup, make):
         assert row[f"n_cells_at_{k}"] <= k
         for m in ("dist_mean", "l0_mean", "implausibility_mean", "lof_outlier_frac"):
             assert np.isfinite(row[f"{m}_at_{k}"])
-        assert row[f"coverage_alt_at_{k}"] <= row["coverage_alt"]   # grid-blind diversity at equal k
         if k > 1:
             assert 0 <= row[f"count_diversity_at_{k}"] <= 1
     assert row["coverage_at_1"] == pytest.approx(1 / desc.n_feasible_cells)
     assert row["qd_score_norm"] == pytest.approx(row["qd_score"] / desc.n_feasible_cells)
-    assert 0 <= row["coverage_plausible"] <= row["coverage"]
-    assert 0 <= row["coverage_closed"] <= 1 and 0 <= row["coverage_alt"] <= 1
     assert 0 <= row["coverage_shuffled"] <= 1
     for col in ("implausibility_mean", "lof_mean", "lof_outlier_frac", "ynn_mean"):
         assert np.isfinite(row[col])
     assert "domain_violations" not in row
-
-
-def test_plausible_coverage_drops_cells_held_only_by_outliers(setup):
-    """An implausible counterfactual alone in its cell fills it for coverage, not for
-    coverage_plausible."""
-    X, y, spec, lr, x = setup
-    from cfqd.methods import CFResult
-    cm = CountingModel(lr)
-    pl = Plausibility(X, y, cm, spec, desired=1)
-    fav = X[(y == 1) & (cm.predict_uncounted(X) == 1)]
-    plausible = fav[np.argmin([np.abs(c - x).sum() for c in fav])]
-    absurd = x.copy()
-    absurd[0], absurd[1] = spec.features[0].high, spec.features[1].low
-    assert cm.predict_uncounted(absurd[None])[0] == 1 and pl.per_cf(absurd[None])["lof_outlier"][0]
-    desc = Descriptor(spec)
-    res = CFResult("t", np.array([plausible, absurd]), 0, 0.0)
-    row = summarize(x, res, cm, spec, 1, desc, plaus=pl)
-    assert desc.cell(x, plausible) != desc.cell(x, absurd)
-    assert row["coverage_plausible"] < row["coverage"]

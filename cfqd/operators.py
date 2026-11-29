@@ -1,7 +1,7 @@
 """Constraint-aware variation operators.
 
-Shared by MAP-Elites, NS, NSLC, surprise and the MOC port, so that the only
-difference between the algorithms is the selection mechanism.
+random_neighbor draws random search's candidates; repair projects any candidate back
+onto the constraints (immutable, increase-only, ranges, sentinels).
 """
 from __future__ import annotations
 

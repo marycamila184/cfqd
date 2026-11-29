@@ -76,9 +76,23 @@ def test_ordinal_distance_counts_levels_like_a_numeric(spec):
 
 def test_all_distance_implementations_agree_on_ordinals(spec):
     from cfqd.evaluation import guidotti_to_set
-    from cfqd.fitness import guidotti_space
     x = np.array([5.0, 0.0, 1.0, 30.0])
     R = np.array([[5.0, 3.0, 1.0, 30.0], [7.0, 1.0, 2.0, 30.0], [0.0, 4.0, 0.0, 20.0]])
     want = [guidotti_distance(x, r, spec) for r in R]
     assert np.allclose(guidotti_to_set(x, R, spec), want)
-    assert np.allclose(np.abs(guidotti_space(R, spec) - guidotti_space(x, spec)).sum(axis=1), want)
+
+
+def test_mean_pairwise_distance_is_the_mean_over_pairs_and_fast(spec):
+    """The whole returned set can hold thousands of counterfactuals (random search keeps
+    every valid one): the mean over pairs must be vectorized, and equal to its definition."""
+    import time
+    from cfqd.metrics import mean_pairwise_distance
+    rng = np.random.default_rng(0)
+    C = np.column_stack([rng.uniform(0, 10, 40), rng.integers(0, 5, 40), rng.integers(0, 4, 40),
+                         rng.uniform(20, 60, 40)])
+    ref = np.mean([guidotti_distance(C[i], C[j], spec) for i in range(40) for j in range(i + 1, 40)])
+    assert mean_pairwise_distance(C, spec) == pytest.approx(ref)
+    big = np.repeat(C, 50, axis=0)                     # 2,000 rows
+    t = time.perf_counter()
+    mean_pairwise_distance(big, spec)
+    assert time.perf_counter() - t < 5.0

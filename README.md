@@ -1,73 +1,80 @@
 # CFQD
 
-**Swapping the genetic algorithm for Quality-Diversity in counterfactual search: do the results hold or improve?**
+**Replacing the genetic algorithm of DiCE and MOC with Quality-Diversity: do the counterfactuals hold or improve?**
 
 Course project for INFO7070 (Explainable Machine Learning, PPGInf/UFPR, Prof. Anderson Ara).
 Working title: *Beyond Optimization: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations*.
 
 ## The question
 
-Many counterfactual methods search with a genetic algorithm (GA). This project replaces the GA's
-**selection** with Quality-Diversity (QD) selection and keeps **everything else fixed**: the same
-initial population, variation operators, fitness, validity rule and query budget. Any difference in
-the results is then caused by the selection mechanism alone.
+DiCE (Mothilal et al. 2020, genetic search of `dice-ml`) and MOC (Dandl et al. 2020) search for
+counterfactuals with a genetic algorithm (GA). This project keeps each method as it is (its own
+initialization, objectives and variation operators) and **replaces only the GA's selection** with a
+Quality-Diversity (QD) selection: MAP-Elites or novelty search. Random search, with no selection at all,
+is the sanity floor.
 
-- **RQ1:** does QD selection keep the quality of the counterfactuals (validity, proximity,
-  sparsity, plausibility) and increase the diversity of change strategies?
-- **RQ2:** which QD mechanism works best, and does it depend on the dataset and the model?
+- **RQ1:** in DiCE and in MOC, does QD selection keep the quality of the counterfactuals and increase
+  their diversity?
+- **RQ2:** which QD mechanism works better (MAP-Elites or novelty search), and does it depend on the
+  base method, the dataset and the model?
 
 ## Methods
 
-All methods run on one pipeline, `cfqd/methods/_qd.py`. Only selection differs.
+| Base | Name | Selection | Status |
+| --- | --- | --- | --- |
+| DiCE | `dice_genetic` | DiCE's GA (elitism + parents from the fitter half) | to implement |
+| DiCE | `dice_map_elites` | MAP-Elites on the strategy × effort grid, elites ranked by DiCE's loss | to implement |
+| DiCE | `dice_ns` | novelty search on the continuous behavior vector | to implement |
+| MOC | `moc` | MOC's NSGA-II (Python port) | to implement |
+| MOC | `moc_map_elites` | MAP-Elites | to implement |
+| MOC | `moc_ns` | novelty search | to implement |
+| — | `random` | none: neighbors of x with 1-3 changes, every valid one kept | done |
 
-| Family | Name | Selection |
-| --- | --- | --- |
-| GA | `ga` | elitist (mu + lambda): the 50 fittest survive |
-| GA | `ga_sharing` | the same, ranked by shared fitness (niching, Goldberg & Richardson 1987) |
-| GA | `moc_shared` | MOC's NSGA-II on its objectives: distance, changed features, distance to the data (Dandl et al. 2020) |
-| QD | `map_elites` | the best solution in each cell of the strategy × effort grid |
-| QD | `ns` | novelty only (Lehman & Stanley 2011) |
-| QD | `nslc` | novelty + local competition, NSGA-II ranking |
-| QD | `surprise` | deviation from the predicted behavior (Gravina et al. 2016) |
-| QD | `novelty_surprise` | 0.5 novelty + 0.5 surprise |
+Inside each pair (DiCE vs DiCE-QD, MOC vs MOC-QD) the initialization, objectives, operators and the query
+budget are the same; only selection differs. Budgets are counted in model queries.
 
-Shared by all: 200 initial neighbors of x with 1-3 changes, batches of 50, uniform crossover
-(p = 0.3), constraint-aware mutation (ordinal ±1, nominal always changes, p = 0.1 of reverting one
-change, no row queried twice), fitness 1 / (1 + d(x, c) + d_nn(c)) with d the Guidotti distance and d_nn
-the distance to the closest real point of the desired class, only valid candidates kept, budget in model
-queries. GA methods return their final population (MOC: its first Pareto front); NS, NSLC
-and surprise return their archive plus final population; MAP-Elites returns its elites.
+**DiCE's GA has two bugs** in `dice-ml` 0.12, fixed in `dice_genetic` and in its QD variants alike and
+reported in the paper:
+
+- continuous mutation draws `uniform(low, low)`, so it always sets the feature to its minimum
+  (open upstream pull request [#472](https://github.com/interpretml/DiCE/pull/472));
+- parents are drawn from the "first half" of a population that `np.unique` has re-sorted
+  lexicographically, not from the fitter half (no upstream report found).
+
+**MOC** exists only in R (package `counterfactuals`); it is ported to Python following the paper and the
+R code, and reported as a reimplementation.
 
 ## What is measured
 
-Each method returns a different number of counterfactuals (MOC ~15, GA 50, QD ~90), so set-level
-metrics are taken on the **same k** for every method (k = 1, 5, 10), chosen by one grid-blind rule.
+Every method returns a set of a different size, so set-level metrics are taken on the **same k = 10**
+counterfactuals for every method. Two rules pick them, and a claim is made only if it holds under both:
+the closest to x and then farthest-point (`evaluation.select_k`), and the 10 closest to x.
 
-**Primary metrics, fixed on 2026-11-28 before any run of the final grid** (everything else is secondary):
+Metrics follow Guidotti (2024), reported **side by side with a ranking per metric**, plus a distance ×
+diversity plot per method (diversity alone rewards large changes):
 
-| Part of the question | Primary | Secondary |
-| --- | --- | --- |
-| quality holds? | `success`, `dist_min`, `implausibility_mean_at_10`, `l0_mean_at_10` | `lof_outlier_frac_at_10`, `ynn_mean`, `redundancy_mean` |
-| diversity improves? | `coverage_alt_at_10` (a grid no method searches with), `diversity_at_10`, `count_diversity_at_10` (DiCE's two diversity metrics) | `coverage_at_10`, `coverage` |
-| robustness | `coverage_shuffled` (YAML groups reassigned at random), `coverage_closed` (no open effort bin), `coverage_plausible` (LOF inliers only) |
-| simulation, routes | `route_recall`, `far_routes_found`, `cf_on_no_true_route` |
-| simulation, bimodal | `optimal_mode_found`, `local_only`, `modes_found`, `optimum_excess` (RF and NN; LR cannot represent the narrow box and is reported apart) |
+| Guidotti (2024) | Column |
+| --- | --- |
+| size | `n_valid` |
+| validity | `success`, `validity` |
+| dissimilarity (distance, count) | `dist_mean_at_10`, `dist_min`, `l0_mean_at_10` |
+| implausibility | `implausibility_mean_at_10` |
+| discriminative power | to implement |
+| actionability | `violations` |
+| diversity (distance, count) | `diversity_at_10`, `count_diversity_at_10` |
+| runtime | `seconds` |
 
-The simulation metrics are also taken on the same k (`route_recall_at_10`, `optimal_mode_found_at_10`, ...;
-`experiment.truth_at_k`). This check was added on 2026-11-28 **after** the first look at the simulation
-results, because the whole-set metrics credit a method for the size of its set (NS returns ~250
-counterfactuals, GA 50, MAP-Elites ~15). It is reported next to the primary metrics, not in place of
-them; `scripts/simulation_at_k.py` recomputed it for the finished runs from `runs/` (`summary_at_k.csv`).
-A second post-hoc check, `route_recall_single`, counts a route only when a counterfactual satisfies that
-route alone: about half of the NS family's counterfactuals change ~8 of 10 features and land on several
-routes at once, which `route_recall` counts as several strategies.
+Instability (Guidotti's last metric) is left out: it needs the explanation of neighbors of every
+instance, about twice the cost of a run. Secondary: `coverage` and `coverage_shuffled` (the
+strategy × effort grid, with the YAML groups and reshuffled; MAP-Elites searches with this grid, so it
+favors it), LOF and yNN.
 
-The strategy × effort grid is the one MAP-Elites searches, so `coverage` favors it; the grid-blind
-columns are the fair diversity measures. Validity and constraint violations are not compared: every
-method keeps only valid, repaired candidates.
+Simulations: `route_recall` and `route_recall_single` (a route counts only when a counterfactual
+satisfies it alone), `optimal_mode_found`, `local_only`, `modes_found`, `optimum_excess`; LR is
+reported apart in the bimodal one (it cannot represent the narrow box).
 
-**Statistics (planned):** average the seeds within each (dataset, model) block, then Friedman +
-Nemenyi across methods, with Holm correction across the primary metrics.
+**Statistics (planned):** paired comparisons of each QD variant against its own GA, Holm-corrected,
+over (dataset, model) blocks with seeds averaged; Friedman across all methods as a summary.
 
 ## Data
 
@@ -84,20 +91,20 @@ Nemenyi across methods, with Holm correction across the primary metrics.
 `data/manifest.jsonl` pins id, version and md5 of every dataset. Explained models: logistic
 regression, random forest and a small MLP, all with balanced class weights. GMC drops the rows with
 `MonthlyIncome` ≤ 1 (1.9%): there `DebtRatio` = debt / income is the absolute debt, which stretched its
-range to 1,782 and made every mutation of it a jump of ~178; after the drop the range is 0-3.2.
+range to 1,782; after the drop the range is 0-3.2.
 
 ## Layout
 
 ```text
 cfqd/
 ├── schema.py  datasets.py  models.py  model.py   data, explained models, query counter
-├── operators.py  descriptor.py  archive.py        variation, strategy × effort grid, archive
-├── metrics.py  evaluation.py                      distances, plausibility, k-matched selection, alt grid
+├── operators.py  descriptor.py  archive.py        constraint repair, strategy × effort grid, archive
+├── metrics.py  evaluation.py                      distances, plausibility, k-matched selection
 ├── simulation.py                                  routes and bimodal generators + ground truth
 ├── experiment.py                                  batch runner and per-instance summary
-└── methods/  _qd.py  genetic.py  moc.py  map_elites.py  novelty.py  surprise.py
+└── methods/  random_search.py  selection.py       random search; novelty and Pareto selection helpers
 configs/        datasets; experiments/ main, simulation_routes, simulation_bimodal, smoke
-scripts/        run_batch.py, compare_runs.py, simulation_at_k.py, build_report_data.py
+scripts/        run_batch.py
 tests/          pytest suite
 ```
 
@@ -107,50 +114,46 @@ tests/          pytest suite
 pip install -r requirements.txt
 python -m pytest -q tests
 python scripts/run_batch.py --config configs/experiments/smoke.yaml --jobs 8      # minutes
-python scripts/run_batch.py --config configs/experiments/main.yaml --dry-run      # 1,200 configurations
+python scripts/run_batch.py --config configs/experiments/main.yaml --dry-run
 python scripts/run_batch.py --config configs/experiments/main.yaml --jobs 22      # resumable
 ```
 
 Results go to `results/<experiment>/`: `summary/` (one row per instance × budget), `runs/` (one row
-per counterfactual) and one manifest per configuration (code version, data md5, parameters).
+per counterfactual) and one manifest per configuration (code version, data md5, parameters). Each
+configuration runs single-threaded (`threadpool_limits(1)`); parallelism is across configurations.
 
 ## Decisions
 
-- **Only selection differs.** A new method subclasses `PopulationQD` (or `QDSearch`) and overrides
-  `_select`; it inherits initialization, variation, evaluation, fitness and budget.
-- **Fitness `plausible`** (`cfqd/fitness.py`, `fitness:` in the configs). With proximity alone the fitness
-  repeated the effort axis of the grid, so inside a cell it only meant "a bit closer"; adding the distance
-  to the closest real favorable point makes it measure realism. `fitness: proximity` restores the original.
 - **Distance: Guidotti (2024), with MAD.** d(x, c) = (1/d) · [Σ |Δ| / MAD over numeric and ordinal
-  features + number of changed nominal features]. It is the standard of Wachter et al. (2017) and DiCE,
-  and every method shares it, so it does not favor GA or QD. MAD rather than the feature's range
-  (Gower, used by MOC) because a range stretched by outliers makes absurd moves look cheap.
-  **Ordinals count levels** (2026-11-28): moving 3 levels costs 3 times moving 1, assuming equally
-  spaced levels; before, any ordinal change cost the same as a nominal one. The fitness, the effort
-  axis and the distance metrics all use this one distance.
-- **NS, NSLC and surprise do not see the grid.** Their behavior space is continuous: per group the net
-  change and the share of changed features, plus tanh(effort). Bounding the effort stopped novelty from
-  rewarding ever larger changes (pilot: NSLC coverage 0.18 -> 0.26).
-- **`moc_shared` deviates from MOC on purpose:** shared operators and initialization, Guidotti instead
-  of Gower distance, validity as a constraint (so its prediction objective is always 0).
-- **Operator options** were picked on a pilot that used seeds 0-1, which are also evaluated.
+  features + number of changed nominal features], the standard of Wachter et al. (2017) and DiCE. MAD
+  rather than the feature's range because a range stretched by outliers makes absurd moves look cheap.
+  Ordinals count levels (moving 3 levels costs 3 times moving 1), assuming equally spaced levels.
+- **Grid-blind diversity only.** An "alternative grid" (which groups changed × number of changes) was
+  dropped on 2026-11-28: it is a coarsening of the MAP-Elites grid, so it favored MAP-Elites.
+- **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
+  Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE and
+  MOC); simulation metrics on the same k; `route_recall_single`; the second selection rule.
 - **Simulations are frozen** before any method is run on them; a change needs a new file.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
+The earlier design (one shared pipeline with a GA family and a QD family, 8 methods) is in the git
+history up to commit `d9b73ba`.
+
 ## Open issues
 
-- [ ] Integer-valued features (age, counts) are mutated to fractional values.
+- [ ] Implement `dice_genetic`, `dice_map_elites`, `dice_ns`, the MOC port, `moc_map_elites`, `moc_ns`.
+- [ ] Discriminative power; the second selection rule; the distance × diversity plot; statistics script.
+- [ ] Integer-valued features (age, counts) can be moved to fractional values.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
-- [ ] Statistics script; results page (`report/`) and write-up (`reports/`) to regenerate.
 - [ ] The paper draft (`paper/`) still states the old research questions.
 
 ## Division of work
 
 | Who | Part |
 | --- | --- |
-| Mary | methods (`methods/`), operators, descriptor, archive, evaluation, simulations |
+| Mary | methods (`methods/`), descriptor, archive, evaluation, simulations |
 | Marcelo | datasets, models, batch runner |
 | Vitor | metrics, statistics |
 | Israel | analysis, literature review, writing |

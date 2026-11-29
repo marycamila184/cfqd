@@ -1,14 +1,9 @@
-"""Methods of the controlled comparison: GA family vs QD family, on one shared pipeline
-(methods/_qd.py: same initialization, operators, fitness, validity rule and budget)."""
+"""Counterfactual methods: DiCE's and MOC's genetic search, their QD replacements
+(the GA's selection swapped for MAP-Elites or novelty search), and random search as
+the sanity floor."""
 from .base import CFResult, CounterfactualMethod
-from .genetic import GeneticSearch, GeneticSharing
-from .map_elites import MapElites
-from .moc import MocShared
-from .novelty import NSLC, NoveltySearch
-from .surprise import SurpriseSearch
+from .random_search import RandomSearch
 
-GA_FAMILY = ("ga", "ga_sharing", "moc_shared")
-QD_FAMILY = ("map_elites", "ns", "nslc", "surprise", "novelty_surprise")
+BASELINES = ("random",)  # no selection at all: the sanity floor
 
-__all__ = ["CFResult", "CounterfactualMethod", "GA_FAMILY", "GeneticSearch", "GeneticSharing", "MapElites",
-           "MocShared", "NSLC", "NoveltySearch", "QD_FAMILY", "SurpriseSearch"]
+__all__ = ["BASELINES", "CFResult", "CounterfactualMethod", "RandomSearch"]

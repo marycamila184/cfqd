@@ -1,7 +1,7 @@
 """Grid archive of elites (strategy × effort).
 
-Used by MAP-Elites and also to PROJECT the counterfactuals of every other method
-(the GA family, NS, NSLC, surprise) onto the same grid, so that coverage and
+Used by the MAP-Elites replacements of DiCE's and MOC's GA, and to PROJECT the
+counterfactuals of every other method onto the same grid, so that coverage and
 QD-score are computed for every method.
 """
 from __future__ import annotations

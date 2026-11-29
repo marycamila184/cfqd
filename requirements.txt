@@ -10,3 +10,4 @@ pytest
 ipykernel
 nbconvert
 threadpoolctl>=3.1  # limits native thread pools in batch workers
+dice-ml==0.12  # DiCE's genetic search, the base of dice_genetic / dice_map_elites / dice_ns
