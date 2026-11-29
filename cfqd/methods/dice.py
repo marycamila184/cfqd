@@ -110,10 +110,21 @@ class _Proxy:
 
 
 # ============================================================ the two fixes
+def _precisions(exp) -> list:
+    """Decimal precision of every feature, as dice-ml's random init uses it (cached: dice-ml
+    recomputes it from the training data at every call)."""
+    if getattr(exp, "_cfqd_precisions", None) is None:
+        exp._cfqd_precisions = exp.data_interface.get_decimal_precisions()
+    return exp._cfqd_precisions
+
+
 def mate_fixed(exp, k1, k2, features_to_vary, query_instance):
-    """dice-ml 0.12's ``mate`` with the continuous mutation drawing over [low, high]."""
+    """dice-ml 0.12's ``mate`` with the continuous mutation drawing over [low, high], rounded
+    to the feature's decimal precision as dice-ml's own random init does (integer features
+    stay integer)."""
     one = np.zeros(exp.data_interface.number_of_features)
     cont = exp.data_interface.continuous_feature_names
+    prec = _precisions(exp)
     for j in range(exp.data_interface.number_of_features):
         name = exp.data_interface.feature_names[j]
         prob = random.random()
@@ -123,7 +134,8 @@ def mate_fixed(exp, k1, k2, features_to_vary, query_instance):
             one[j] = k2[j]
         elif name in features_to_vary:
             if name in cont:
-                one[j] = np.random.uniform(exp.feature_range[name][0], exp.feature_range[name][1])
+                one[j] = np.round(np.random.uniform(exp.feature_range[name][0],
+                                                    exp.feature_range[name][1]), prec[j])
             else:
                 one[j] = np.random.choice(exp.feature_range[name])
         else:
@@ -499,14 +511,20 @@ class Dice(CounterfactualMethod):
         fit = -loss[valid]
         x = self._x
         if self.selection == "map_elites":
+            # a valid counterfactual that changes only ungrouped features has the all-zero
+            # strategy: it gets cells of its own here (DiCE's GA keeps such counterfactuals too),
+            # while the coverage metric ignores them (no group changed = no strategy)
             for e, c, f in zip(enc, dec, fit):
                 strat, eff = self._desc.cell(x, c)
-                if all(s == 0 for s in strat):
-                    continue
                 cur = self._cells.get((strat, eff))
                 if cur is None or f > cur[2]:
                     self._cells[(strat, eff)] = (e, c, f, found)
             return np.array([v[0] for v in self._cells.values()]).reshape(-1, ranked.shape[1])
+        # a child identical to a population member is free (cached) but is not new: drop it,
+        # or copies crowd out diversity
+        in_pop = {r.tobytes() for r in self._pop["enc"]}
+        fresh = np.array([r.tobytes() not in in_pop for r in enc], dtype=bool)
+        enc, dec, fit = enc[fresh], dec[fresh], fit[fresh]
         g = self._desc.g
         B = np.array([self._desc.vector(x, c) for c in dec]).reshape(len(dec), 2 * g + 1)
         new = dict(enc=enc, dec=dec, B=B, fit=fit, found=np.full(len(enc), found, dtype=int))
@@ -515,7 +533,10 @@ class Dice(CounterfactualMethod):
             return Q["enc"]
         nov = novelty_scores(Q["B"], self._arch["B"], self.k)
         if len(enc) and self.n_add > 0:
-            top = np.argsort(-nov[len(self._pop["enc"]):], kind="stable")[: self.n_add]
+            in_arch = {r.tobytes() for r in self._arch["enc"]}
+            cand = np.flatnonzero([r.tobytes() not in in_arch for r in enc])
+            nov_new = nov[len(self._pop["enc"]):][cand]
+            top = cand[np.argsort(-nov_new, kind="stable")[: self.n_add]]
             self._arch = self._concat(self._arch, self._take(new, top))
         mu = exp.population_size // 2
         self._pop = self._take(Q, self._select(Q, nov, mu))

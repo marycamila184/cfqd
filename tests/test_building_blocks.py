@@ -1,5 +1,5 @@
-"""Building blocks kept for the QD replacements: constraint-aware operators, the
-continuous behavior vector (novelty search) and the selection helpers."""
+"""Building blocks of the QD variants: the continuous behavior vector (novelty search) and the
+selection helpers (novelty, Pareto ranking)."""
 import sys
 from pathlib import Path
 
@@ -12,7 +12,6 @@ from cfqd import Constraint, DatasetSpec, Descriptor, Feature, FeatureType
 from cfqd import models as M
 from cfqd.methods.selection import novelty_scores, pareto_select
 from cfqd.metrics import guidotti_distance
-from cfqd.operators import mutate
 
 
 # ------------------------------------------------------------------ fixtures
@@ -39,41 +38,6 @@ def setup():
     lr = M.train_lr_torch(X, y, enc, seed=0)
     x = X[np.flatnonzero(lr.predict(X) == 0)[0]]
     return X, spec, lr, x
-
-
-# ---------------------------------------------------------------- operators
-def test_discrete_step_moves_ordinals_by_one_and_always_changes_nominals(setup):
-    X, spec, lr, x = setup
-    rng = np.random.default_rng(1)
-    x0 = x.copy()
-    x0[2] = 2.0                                   # education away from both bounds
-    for _ in range(300):
-        y = mutate(x0, x0, spec, rng, p_mut=1.0, discrete_step=True)
-        assert y[2] in (2.0, 3.0)                 # +1, or -1 repaired back (increase-only)
-        assert y[3] != x0[3]                      # a selected nominal never keeps its category
-    steps = [mutate(x0, x0, spec, rng, p_mut=1.0, discrete_step=True)[2] for _ in range(300)]
-    assert 3.0 in steps
-
-
-def test_revert_undoes_exactly_one_change(setup):
-    X, spec, lr, x = setup
-    rng = np.random.default_rng(2)
-    parent = x.copy()
-    parent[[0, 1, 3]] = [x[0] + 5, x[1] - 3, (x[3] + 1) % 4]
-    for _ in range(50):
-        child = mutate(parent, x, spec, rng, p_revert=1.0)
-        changed_parent = set(np.flatnonzero(parent != x))
-        changed_child = set(np.flatnonzero(child != x))
-        assert changed_child < changed_parent and len(changed_child) == 2
-        for j in changed_child:
-            assert child[j] == parent[j]
-
-
-def test_revert_on_the_original_instance_still_mutates(setup):
-    X, spec, lr, x = setup
-    rng = np.random.default_rng(3)
-    for _ in range(50):
-        assert (mutate(x, x, spec, rng, p_mut=1.0, p_revert=1.0) != x).any()
 
 
 # ----------------------------------------------------------------- descriptor

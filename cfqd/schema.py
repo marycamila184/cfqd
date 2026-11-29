@@ -42,7 +42,8 @@ class Feature:
     high: float | None = None
     n_categories: int | None = None
     mad: float | None = None       # median absolute deviation (Guidotti distance)
-    # Out-of-range value meaning "does not apply" (HELOC missing values, T6 3.3).
+    integer: bool = False          # numeric feature whose data are all integers (age, counts)
+    # Out-of-range value meaning "does not apply" (HELOC missing values).
     # Per-instance rule enforced by operators.repair: if the ORIGINAL instance
     # holds the sentinel the feature is frozen; otherwise it may never move to it.
     sentinel: float | None = None
@@ -104,7 +105,7 @@ class DatasetSpec:
         return cls(name=cfg["name"], target=cfg["target"], features=feats, groups=groups)
 
     def fit_ranges(self, X: pd.DataFrame | np.ndarray) -> "DatasetSpec":
-        """Extract valid ranges and MAD from the dataset itself (T3, decision 4)."""
+        """Valid ranges, MAD and integer-valuedness, from the dataset itself."""
         X = np.asarray(X, dtype=float)
         for j, f in enumerate(self.features):
             col = X[:, j]
@@ -114,6 +115,8 @@ class DatasetSpec:
             f.low, f.high = float(col.min()), float(col.max())
             if f.is_categorical:
                 f.n_categories = int(f.high) + 1
+            else:
+                f.integer = bool(len(col)) and bool(np.all(np.mod(col, 1) == 0))
             mad = float(np.median(np.abs(col - np.median(col))))
             f.mad = mad if mad > 0 else (float(col.std()) or 1.0)
         return self
@@ -122,6 +125,6 @@ class DatasetSpec:
         lo = np.array([f.low for f in self.features])
         hi = np.array([f.high for f in self.features])
         x = np.clip(x, lo, hi)
-        cat = np.array([f.is_categorical for f in self.features])
-        x[cat] = np.round(x[cat])
+        rounded = np.array([f.is_categorical or f.integer for f in self.features])
+        x[rounded] = np.round(x[rounded])     # categories and integer-valued numerics
         return x

@@ -43,7 +43,9 @@ parents, and what is kept and returned, changes. `total_CFs` = 10, the k of the 
 (the QD ones use its mutation), and reported in the paper:
 
 - continuous mutation draws `uniform(low, low)`, so it always sets the feature to its minimum
-  (open upstream pull request [#472](https://github.com/interpretml/DiCE/pull/472));
+  (open upstream pull request [#472](https://github.com/interpretml/DiCE/pull/472)); the fix draws over
+  [low, high] and rounds to the feature's decimal precision, as `dice-ml`'s own random init does (so
+  integer features such as age stay integer);
 - parents are drawn from the "first half" of a population that `np.unique` has re-sorted
   lexicographically, not from the fitter half (no upstream report found).
 
@@ -57,6 +59,19 @@ training labels are treated as known); the KD initialization's random fallback i
 could spend the whole budget one row at a time); post-hoc sparsity is off (the comparison is about the
 search); when the budget runs out a variant returns what it holds. DiCE's per-value label decoding
 (95% of its run time) is replaced by a vectorized one that gives the same DataFrame (tested).
+
+**QD variants.** Validity is a constraint: only valid candidates (DiCE's y-loss = 0) enter the archive or
+the population; until one exists, parents come from the fitter half by DiCE's loss. Parents are drawn
+uniformly from the archive (MAP-Elites) or the population (novelty family, μ = 50, k = 15, one archive
+addition per generation). A child identical to a population member is not re-inserted (it is free, being
+cached, and copies would crowd out diversity). MAP-Elites also keeps the valid counterfactuals that change
+only ungrouped features (DiCE's GA keeps them too); the coverage metric ignores them. What each variant
+returns: the 10 best of the last population (GA), every valid candidate evaluated (archive control), the
+elites (MAP-Elites), archive + final population (novelty family).
+
+**Random search** draws neighbors of x with 1-3 changes under the same constraints; integer-valued
+features (detected from the data, as `dice-ml` does) are rounded, so every method returns the same kind
+of values.
 
 ## What is measured
 
@@ -159,10 +174,11 @@ history up to commit `d9b73ba`.
 
 - [ ] Phase 2: MOC as a second base method (Python port or R).
 - [ ] Discriminative power; the second selection rule; the distance × diversity plot; statistics script.
-- [ ] Integer-valued features (age, counts) can be moved to fractional values.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
 - [ ] The paper draft (`paper/`) still states the old research questions.
+- [ ] `notebooks/01`, `02` (dataset and model checks) hold outputs from before class weights and the
+  GMC cleaning; re-run them.
 
 ## Division of work
 

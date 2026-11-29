@@ -1,7 +1,7 @@
 """Evaluation shared by every method: plausibility, yNN, the k-matched subset
 (select_k), DiCE's count diversity and reshuffled descriptors.
 
-Plausibility (plan 5.5), measured on the VALID counterfactuals only:
+Plausibility, measured on the VALID counterfactuals only:
   implausibility  Guidotti distance to the closest training point of the desired
                   class (Guidotti, 2024), the same unit as proximity
   lof             LocalOutlierFactor score (~1 inlier, > 1 outlier) w.r.t. the

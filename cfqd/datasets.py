@@ -1,4 +1,4 @@
-"""Dataset acquisition, preprocessing and constraint files (T3/T6).
+"""Dataset acquisition, preprocessing and constraint files.
 
 One YAML per dataset in ``configs/`` (same schema read by ``DatasetSpec.from_yaml``)
 plus a few extra keys used only here:
@@ -11,7 +11,7 @@ plus a few extra keys used only here:
     preprocessing     dataset-specific options (HELOC missing values, GMC tails...)
     ungrouped         mutable features deliberately outside every group
 
-Layout (plan, section 2)::
+Layout::
 
     data/raw/<base>/                 file as downloaded + SOURCE.json (md5)
     data/processed/<name>/data.parquet  features (integer-coded categoricals) + y
@@ -43,7 +43,7 @@ from .schema import Constraint, DatasetSpec, Feature, FeatureType
 REPO = Path(__file__).resolve().parents[1]
 CONFIG_DIR = REPO / "configs"
 DATA_DIR = REPO / "data"
-TEST_SIZE = 0.3  # 70/30 stratified, same protocol as Guidotti (plan, section 2)
+TEST_SIZE = 0.3  # 70/30 stratified, same protocol as Guidotti (2024)
 
 # COMPAS columns that leak the label (or are the COMPAS score itself).
 COMPAS_LEAKY = {
@@ -54,7 +54,7 @@ COMPAS_LEAKY = {
     "vr_offense_date", "vr_charge_desc",
 }
 
-# HELOC "does not apply" hypothesis (plan 3.3): if the column is missing, the
+# HELOC "does not apply" hypothesis: if the column is missing, the
 # sibling column (which has no missing values) should hold the expected value.
 HELOC_SIBLINGS = {
     "MSinceMostRecentDelq": ("PercentTradesNeverDelq", 100),
@@ -120,9 +120,9 @@ REQUIRED_KEYS = ("name", "target", "favorable_class", "source", "groups", "featu
 
 
 def validate_config(cfg: dict, columns: list[str] | None = None) -> list[str]:
-    """Schema validator for the T6 constraint files. Returns a list of errors (empty = ok).
+    """Schema validator for the constraint files. Returns a list of errors (empty = ok).
 
-    Checks the T6 acceptance criteria:
+    Checks:
       - required keys, valid types and constraint categories
       - no feature listed twice (a feature in two constraint categories at once)
       - every feature is in a group, OR frozen, OR declared in ``ungrouped``

@@ -1,4 +1,4 @@
-# Simulation study with known routes (plan, section 7). See cfqd/simulation.py.
+# Simulation with known routes. See cfqd/simulation.py.
 #
 # FROZEN: these parameters were fixed on the date below, BEFORE running any
 # method. Do not tune them after looking at results; if they must change,

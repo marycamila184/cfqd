@@ -1,4 +1,4 @@
-"""Batch runner (T13): output files and manifest robustness."""
+"""Batch runner: output files, manifest robustness, single-threaded workers."""
 import json
 import sys
 from pathlib import Path

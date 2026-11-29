@@ -1,4 +1,4 @@
-"""Explained models (T5) on small synthetic data, and the batch redundancy metric."""
+"""Explained models on small synthetic data, and the batch redundancy metric."""
 import sys
 from pathlib import Path
 

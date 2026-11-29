@@ -1,4 +1,4 @@
-"""Simulation study with KNOWN routes to flip the decision (plan, section 7).
+"""Simulations with a KNOWN answer: routes to flip the decision, and a bimodal landscape.
 
 Synthetic data with K routes: route k is a group of features whose (signed)
 mean must exceed a threshold t_k. Route 0 is NEAR the typical instance

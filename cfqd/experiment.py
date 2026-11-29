@@ -1,4 +1,4 @@
-"""Batch execution (T13): datasets x models x methods x seeds x budgets.
+"""Batch execution: datasets x models x methods x seeds x budgets.
 
 One CONFIGURATION = (dataset, model, method, seed). For each configuration the
 same ``n_instances`` test instances (predicted unfavorable by that model) are
@@ -8,11 +8,12 @@ queries (``CountingModel``), never in time.
 Budget curves: each budget is an independent run with the SAME search seed.
 Every method stops when its budget runs out and returns what it holds then.
 
-Outputs (resumable: a configuration whose files exist is skipped)::
+Outputs, under the experiment's ``out`` folder (resumable: a configuration whose summary
+exists is skipped)::
 
-    results/runs/<dataset>__<model>__<method>__seed<k>.csv     one row per counterfactual
-    results/summary/<dataset>__<model>__<method>__seed<k>.csv  one row per (instance, budget)
-    results/manifest.jsonl                                     one line per configuration
+    runs/<dataset>__<model>__<method>__seed<k>.csv      one row per counterfactual
+    summary/<dataset>__<model>__<method>__seed<k>.csv   one row per (instance, budget)
+    manifest/<stem>.json, manifest.jsonl                one entry per configuration
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ DEFAULT_BUDGETS = [500, 1000, 2000, 5000, 10000]
 # ================================================================ registry
 # DiCE's and MOC's genetic search, their QD replacements (the GA's selection swapped
 # for MAP-Elites or novelty search) and random search as the sanity floor.
-# name -> (factory, needs_gradient); factory(params, ds, experiment) -> CounterfactualMethod
+# name -> factory(params, ds, experiment) -> CounterfactualMethod
 def _dice(selection: str):
     def make(p, ds, exp):
         from .methods import Dice
@@ -62,19 +63,14 @@ def _random(p, ds, exp):
 
 
 REGISTRY = {
-    **{f"dice_{s}": (_dice(s), False) for s in
+    **{f"dice_{s}": _dice(s) for s in
        ("genetic", "genetic_fixed", "archive", "map_elites", "ns", "nslc", "surprise", "novelty_surprise")},
-    "random": (_random, False),
+    "random": _random,
 }
 
 
-def register(name: str, factory, needs_gradient: bool = False) -> None:
-    """factory(params: dict, ds: Dataset, experiment: dict) -> CounterfactualMethod"""
-    REGISTRY[name] = (factory, needs_gradient)
-
-
 def build_method(name: str, params: dict, ds, exp: dict):
-    factory, _ = REGISTRY[name]
+    factory = REGISTRY[name]
     m = factory(dict(params or {}), ds, exp)
     m.name = name
     return m
@@ -120,8 +116,6 @@ def expand_grid(exp: dict) -> tuple[list[RunKey], list[tuple[RunKey, str]]]:
                     k = RunKey(ds_name, model, method, int(seed))
                     if no_action:
                         skipped.append((k, "no actionable feature (strict actionability)"))
-                    elif REGISTRY[method][1] and model == "rf":
-                        skipped.append((k, "method needs a gradient; RF has none"))
                     else:
                         keys.append(k)
     return keys, skipped
@@ -155,15 +149,19 @@ def search_seed(seed: int, row: int) -> int:
 
 # ================================================================ metrics
 def redundancy_batch(cm: CountingModel, x: np.ndarray, cfs: np.ndarray, desired: int) -> np.ndarray:
-    """Same definition as metrics.redundancy (CARLA), vectorized: one batch per CF."""
+    """Same definition as metrics.redundancy (CARLA), vectorized: ONE model call for every
+    (counterfactual, changed feature) pair (returned sets can hold ~10,000 rows)."""
+    cfs = np.atleast_2d(np.asarray(cfs, dtype=float))
     out = np.zeros(len(cfs), dtype=int)
-    for k, c in enumerate(cfs):
-        changed = np.flatnonzero(np.abs(x - c) > 1e-9)
-        if len(changed) == 0:
-            continue
-        Y = np.repeat(c[None], len(changed), axis=0)
-        Y[np.arange(len(changed)), changed] = x[changed]
-        out[k] = int(np.sum(cm.predict_uncounted(Y) == desired))
+    if len(cfs) == 0:
+        return out
+    rows, cols = np.nonzero(np.abs(cfs - x) > 1e-9)
+    if len(rows) == 0:
+        return out
+    Y = cfs[rows].copy()
+    Y[np.arange(len(rows)), cols] = x[cols]                # revert one changed feature
+    ok = (cm.predict_uncounted(Y) == desired).astype(int)
+    np.add.at(out, rows, ok)
     return out
 
 
@@ -323,7 +321,7 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     )
     # Every file is written to a temporary name and renamed (atomic). One manifest file per
     # configuration: parallel workers appending to a shared manifest.jsonl corrupted lines
-    # (full run, 20/11). The summary goes last, since it is what marks a configuration done.
+    # (an earlier run, 2026-11-20). The summary goes last, since it marks a configuration done.
     (o / "manifest").mkdir(parents=True, exist_ok=True)
     for sub, name, write in (
         ("runs", f"{key.stem}.csv", lambda p: cf_df.to_csv(p, index=False)),

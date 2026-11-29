@@ -23,7 +23,7 @@ class Elite:
 
 class GridArchive:
     def __init__(self, descriptor: Descriptor, x_orig: np.ndarray, fitness=None):
-        """fitness: a cfqd.fitness.Fitness; None = the original proximity fitness."""
+        """fitness: callable(x, C) -> array; None = metrics.fitness (1 / (1 + distance))."""
         self.desc = descriptor
         self.x_orig = x_orig
         self.fitness = fitness
@@ -62,9 +62,3 @@ class GridArchive:
 
     def elites(self) -> np.ndarray:
         return np.array([e.x for e in self.cells.values()])
-
-    def coverage_curve(self, budgets: list[int]) -> list[float]:
-        """Coverage as a function of budget, based on found_at."""
-        n = self.desc.n_feasible_cells
-        found = np.array([e.found_at for e in self.cells.values()])
-        return [float(np.sum(found <= b)) / n for b in budgets]

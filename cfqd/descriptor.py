@@ -1,12 +1,10 @@
-"""Behavior descriptor (plan, section 5.3).
+"""Behavior descriptor: the strategy x effort grid of MAP-Elites, and the continuous
+behavior vector of the novelty-search variants.
 
-Strategy axis: for each actionable group, one of three states
+Strategy axis: for each actionable group (YAML ``groups``), one of three states
     0 = no change, 1 = increased, 2 = decreased  -> 3^g combinations.
-Effort axis: normalized magnitude of the change (Guidotti distance),
-discretized into bins.
-
 A change only in a NOMINAL feature (no direction) is recorded as "increased" (1).
-OPEN DECISION: keep it this way, add a 4th "changed" state, or handle it separately.
+Effort axis: the Guidotti distance to x, discretized by ``effort_edges``.
 """
 from __future__ import annotations
 
@@ -25,7 +23,6 @@ class Descriptor:
         self.spec = spec
         self.groups = spec.groups
         self.g = len(self.groups)
-        # Effort bins: tune during calibration (risk: "uninformative descriptors").
         self.effort_edges = np.array(effort_edges or [0.1, 0.25, 0.5, 1.0])
         self.n_effort = len(self.effort_edges) + 1
         self._feasible = self._feasible_states()
@@ -74,9 +71,8 @@ class Descriptor:
         state) and the fraction of the group's features that changed (so a change
         only in a nominal feature is visible); then tanh(effort).
         The effort is BOUNDED on purpose: with an unbounded effort dimension novelty
-        keeps rewarding ever larger changes and NS drifts away from x (pilot of
-        2026-11-28 on the earlier shared pipeline: bounding raised NS coverage
-        0.19 -> 0.22 and cut implausibility by a third).
+        keeps rewarding ever larger changes and the search drifts away from x (a pilot
+        on 2026-11-28 raised NS coverage 0.19 -> 0.22 and cut implausibility by a third).
         Length 2g + 1; all zeros for x_cf == x_orig.
         """
         stats = self._group_change(x_orig, x_cf)

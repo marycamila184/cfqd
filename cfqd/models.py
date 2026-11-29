@@ -1,19 +1,18 @@
-"""Training of the three explained models (T5).
+"""Training of the three explained models, all with balanced class weights.
 
-| kind  | model                          | used by                         |
-|-------|--------------------------------|---------------------------------|
-| lr    | logistic regression, PyTorch   | every method (Wachter included) |
-| lr_sk | logistic regression, sklearn   | conference only (T5 criterion)  |
-| rf    | random forest, sklearn         | model-agnostic methods only     |
-| nn    | MLP, PyTorch, 2 hidden, ReLU   | every method (Wachter included) |
+| kind  | model                          | role                                   |
+|-------|--------------------------------|----------------------------------------|
+| lr    | logistic regression, PyTorch   | explained model                        |
+| lr_sk | logistic regression, sklearn   | check only: must agree with ``lr``     |
+| rf    | random forest, sklearn         | explained model                        |
+| nn    | MLP, PyTorch, 2 hidden, ReLU   | explained model                        |
 
-Wachter needs a gradient, so LR and NN are PyTorch. Every model takes the
-SAME input as the rest of cfqd (float vector in spec order, categorical
-codes 0..k-1) and exposes ``predict_proba``; the encoding (standardization,
+Every model takes the SAME input as the rest of cfqd (float vector in spec order,
+categorical codes 0..k-1) and exposes ``predict_proba``; the encoding (standardization,
 one-hot) lives inside the model. ``CountingModel`` wraps any of them.
 
-Files (plan, section 2; one folder per seed because one seed controls the
-split, the training and the search)::
+Files (one folder per seed, because one seed controls the split, the training and
+the search)::
 
     models/<dataset>/seed<k>/logreg_pt.pt  logreg_sk.pkl  trees.pkl  mlp.pt  metrics.json
 """
@@ -109,8 +108,7 @@ class Encoder:
 class EncodedNet(nn.Module):
     """Raw cfqd vector -> encoding -> MLP (hidden=[] gives logistic regression).
 
-    The encoding is differentiable w.r.t. numeric/ordinal inputs, which is
-    what Wachter optimizes; nominal inputs go through a (constant) one-hot.
+    Numeric and ordinal inputs are standardized; nominal inputs go through a one-hot.
     """
 
     def __init__(self, enc: Encoder, hidden: list[int]):

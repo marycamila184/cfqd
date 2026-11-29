@@ -158,3 +158,51 @@ def test_fixed_ga_searches_until_the_budget_and_the_original_stops_early(setup):
     orig = make(setup, "genetic").explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=0)
     fixed = make(setup, "genetic_fixed").explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=0)
     assert orig.n_queries < 2500 and fixed.n_queries > 4000
+
+
+def test_fixed_mutation_keeps_integer_features_integer(setup):
+    """dice-ml's random init rounds every draw to the feature's decimal precision; the fixed
+    mutation must do the same, or ages and counts become 33.7."""
+    import random
+    from cfqd.methods import Dice
+    from cfqd.methods.dice import mate_fixed
+    X, y, spec, lr, x = setup
+    Xi = X.copy()
+    Xi[:, 1] = np.round(Xi[:, 1])                       # debt: integer-valued
+    m = Dice(Xi, y, spec, selection="genetic_fixed")
+    exp = m._prepare(Xi[np.flatnonzero(lr.predict(Xi) == 0)[0]], CountingModel(lr), 1)
+    q = exp.x1
+    random.seed(0)
+    np.random.seed(0)
+    vals = [mate_fixed(exp, q, q, ["debt"], q)[1] for _ in range(400)]
+    mutated = [v for v in vals if v != q[1]]
+    assert len(mutated) > 20 and all(float(v).is_integer() for v in mutated)
+
+
+@pytest.mark.parametrize("selection", ["ns", "nslc", "surprise", "novelty_surprise"])
+def test_novelty_population_and_archive_hold_no_duplicates(setup, selection):
+    """A child identical to a member (two equal parents, no mutation) is free to evaluate
+    (cached) but must not enter the population again: copies would crowd out diversity."""
+    X, y, spec, lr, x = setup
+    m = make(setup, selection)
+    m.explain(x, CountingModel(lr), spec, desired=1, budget=3000, seed=0)
+    for P in (m._pop, m._arch):
+        assert len(np.unique(P["enc"], axis=0)) == len(P["enc"])
+
+
+def test_map_elites_keeps_valid_counterfactuals_that_change_only_ungrouped_features(setup):
+    """A valid counterfactual that changes only features outside every group has no strategy
+    (and no coverage cell), but the search archive must not throw it away: DiCE's GA keeps it."""
+    from cfqd.methods import Dice
+    X, y, spec, lr, x = setup
+    only_education = DatasetSpec(name="syn2", target="y", groups=["education"], features=[
+        Feature("income", FeatureType.NUMERIC, Constraint.FREE),          # ungrouped
+        Feature("debt", FeatureType.NUMERIC, Constraint.FREE),            # ungrouped
+        Feature("education", FeatureType.ORDINAL, Constraint.INCREASE_ONLY, "education"),
+        Feature("housing", FeatureType.NOMINAL, Constraint.FREE),         # ungrouped
+        Feature("age", FeatureType.NUMERIC, Constraint.IMMUTABLE),
+    ]).fit_ranges(X)
+    m = Dice(X, y, only_education, selection="map_elites")
+    res = m.explain(x, CountingModel(lr), only_education, desired=1, budget=1500, seed=0)
+    no_strategy = [c for c in res.cfs if Descriptor(only_education).strategy(x, c) == (0,)]
+    assert no_strategy and (lr.predict(np.array(no_strategy)) == 1).all()

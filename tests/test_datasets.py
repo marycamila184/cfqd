@@ -1,4 +1,4 @@
-"""T6 acceptance criteria that can be checked without downloading anything."""
+"""Dataset configs and preprocessing, checked without downloading anything."""
 import sys
 from pathlib import Path
 
@@ -11,7 +11,7 @@ import pytest
 from cfqd import datasets as D
 from cfqd import Constraint, DatasetSpec, Feature, FeatureType
 from cfqd.metrics import constraint_violations
-from cfqd.operators import mutate, repair
+from cfqd.operators import random_neighbor, repair
 
 CONFIGS = D.list_dataset_configs()
 
@@ -97,9 +97,9 @@ def test_sentinel_is_frozen_and_never_entered(sentinel_spec):
     x_na = np.array([-1.0, 2.0, 1.0])   # "does not apply"
     x_ok = np.array([4.0, 2.0, 0.0])
     for _ in range(300):
-        y = mutate(x_na, x_na, sentinel_spec, rng, p_mut=1.0, sigma=2.0)
+        y = random_neighbor(x_na, sentinel_spec, rng, n_changes=2, sigma=2.0)
         assert y[0] == -1.0
-        y = mutate(x_ok, x_ok, sentinel_spec, rng, p_mut=1.0, sigma=2.0)
+        y = random_neighbor(x_ok, sentinel_spec, rng, n_changes=2, sigma=2.0)
         assert y[0] >= 4.0 and y[0] != -1.0
     assert constraint_violations(x_ok, np.array([-1.0, 2.0, 0.0]), sentinel_spec) == 1
     assert constraint_violations(x_na, np.array([5.0, 2.0, 1.0]), sentinel_spec) == 1

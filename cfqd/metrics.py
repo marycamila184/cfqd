@@ -1,7 +1,7 @@
-"""Metrics (plan 5.5), computed in a single place for every method.
+"""Per-counterfactual metrics, computed in one place for every method.
 
-Starting point for T12. Formulas follow Guidotti (2024) and CARLA.
-To do: plausibility (nearest neighbor, LOF) and yNN; add a test for each metric.
+Formulas follow Guidotti (2024) (distance) and CARLA (redundancy). Plausibility, yNN,
+count diversity and the k-matched subset are in evaluation.py.
 """
 from __future__ import annotations
 
@@ -72,7 +72,6 @@ def mean_pairwise_distance(cfs: np.ndarray, spec: DatasetSpec) -> float:
 
 
 def fitness(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) -> float:
-    """Elite quality: validity is a constraint (only valid CFs enter the archive);
-    among valid ones, closer is better. Bounded in (0, 1].
-    OPEN DECISION (plan 5.3): include plausibility?"""
+    """Quality used by the coverage / QD-score metrics: 1 / (1 + Guidotti distance), in (0, 1].
+    (dice_map_elites ranks its elites by DiCE's own loss instead.)"""
     return 1.0 / (1.0 + guidotti_distance(x, x_cf, spec))

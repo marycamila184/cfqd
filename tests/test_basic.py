@@ -8,7 +8,7 @@ import pytest
 
 from cfqd import BudgetExceeded, Constraint, CountingModel, DatasetSpec, Descriptor, Feature, FeatureType
 from cfqd.metrics import constraint_violations, guidotti_distance
-from cfqd.operators import mutate
+from cfqd.operators import random_neighbor
 
 
 @pytest.fixture
@@ -25,11 +25,11 @@ def spec():
     ).fit_ranges(X)
 
 
-def test_mutation_respects_constraints(spec):
+def test_random_neighbors_respect_constraints(spec):
     rng = np.random.default_rng(0)
     x = np.array([5.0, 2.0, 1.0, 30.0])
     for _ in range(500):
-        y = mutate(x, x, spec, rng, p_mut=1.0, sigma=1.0)
+        y = random_neighbor(x, spec, rng, n_changes=3, sigma=1.0)
         assert y[3] == x[3]                      # immutable
         assert y[1] >= x[1]                      # increase only
         assert constraint_violations(x, y, spec) == 0
