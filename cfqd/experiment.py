@@ -174,10 +174,6 @@ def redundancy_batch(cm: CountingModel, x: np.ndarray, cfs: np.ndarray, desired:
 K_MATCHED = (1, 5, 10)
 
 
-# Ground-truth columns that do not depend on the counterfactuals (not repeated per k).
-TRUTH_CONSTANTS = ("n_routes", "n_modes", "optimum_is_narrow")
-
-
 def selection_rules(V, x, spec, k, loss=None) -> dict:
     """The rules that pick the same k counterfactuals from every method, by column suffix:
       ""       A: the closest to x, then farthest-point (spread out)
@@ -191,19 +187,7 @@ def selection_rules(V, x, spec, k, loss=None) -> dict:
     return rules
 
 
-def truth_at_k(truth, x, V, spec, ks=K_MATCHED, loss=None) -> dict:
-    """Simulation metrics on the same k-subsets as the other set metrics. Without them, a
-    method that returns ~250 counterfactuals gets route/mode credit that a method returning
-    10 cannot, for the size of its set alone."""
-    out = {}
-    for k in ks:
-        for rule, idx in selection_rules(V, x, spec, k, loss).items():
-            s = truth.summary(x, V[idx])
-            out.update({f"{m}_at_{k}{rule}": v for m, v in s.items() if m not in TRUTH_CONSTANTS})
-    return out
-
-
-def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=None,
+def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
               dice_loss=None) -> dict:
     cfs = np.asarray(res.cfs, dtype=float)
     if cfs.size == 0:
@@ -263,9 +247,6 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=Non
     row["coverage_shuffled"] = float(np.nanmean(covs)) if covs else np.nan
     if plaus is not None:
         row.update(plaus.summary(V))
-    if truth is not None:
-        row.update(truth.summary(x, V))
-        row.update(truth_at_k(truth, x, V, spec, loss=loss))
     return row
 
 
@@ -305,10 +286,6 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     cm = CountingModel(model)
     method = build_method(key.method, exp["methods"][key.method], ds, exp)
     desc = Descriptor(ds.spec, exp.get("effort_edges"))
-    truth = None
-    if ds.cfg["source"]["kind"] == "synthetic":
-        from .simulation import make_truth
-        truth = make_truth(ds.meta, ds.spec)
     plaus = (Plausibility(ds.X_train, ds.y_train, cm, ds.spec, ds.desired, seed=key.seed)
              if exp.get("plausibility", True) else None)
     positions = select_instances(ds, cm, exp["n_instances"], key.seed)
@@ -326,7 +303,7 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
                                           seed=key.seed, instance_id=row_id, budget=int(b)))
             r = dict(dataset=key.dataset, model=key.model, method=key.method, seed=key.seed,
                      instance_id=row_id, budget=int(b))
-            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, truth, plaus, dice_loss))
+            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, plaus, dice_loss))
             rows.append(r)
         if verbose:
             print(f"  {key.stem} instance {row_id} done", flush=True)

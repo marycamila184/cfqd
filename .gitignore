@@ -11,18 +11,10 @@ data/processed/
 # data/manifest.jsonl IS versioned: it pins id, version and md5 of every dataset
 
 # Results: everything can be regenerated. Versioned: the per-instance summaries and the
-# manifest of the main run and the two simulations. Not versioned: runs/ (one row
+# manifest of the main run. Not versioned: runs/ (one row
 # per counterfactual), logs and the smoke/demo runs.
 results/*
 !results/main/
 results/main/*
 !results/main/summary/
 !results/main/manifest.jsonl
-!results/simulation_routes/
-results/simulation_routes/*
-!results/simulation_routes/summary/
-!results/simulation_routes/manifest.jsonl
-!results/simulation_bimodal/
-results/simulation_bimodal/*
-!results/simulation_bimodal/summary/
-!results/simulation_bimodal/manifest.jsonl

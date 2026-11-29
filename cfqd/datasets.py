@@ -3,7 +3,7 @@
 One YAML per dataset in ``configs/`` (same schema read by ``DatasetSpec.from_yaml``)
 plus a few extra keys used only here:
 
-    source            where the raw file comes from (kind: openml | uci | url | synthetic)
+    source            where the raw file comes from (kind: openml | uci | url)
     favorable_class   raw label of the favorable class. ``y`` is ALWAYS re-coded as
                       1 = favorable, 0 = unfavorable, so ``desired = 1`` for every dataset
                       and the class is never inferred from the label order.
@@ -85,18 +85,14 @@ def config_path(name: str) -> Path:
 
 
 def load_config(name: str) -> dict:
-    cfg = yaml.safe_load(config_path(name).read_text(encoding="utf-8"))
-    if cfg.get("source", {}).get("kind") == "synthetic":
-        from . import simulation
-        cfg = simulation.expand_config(cfg)
-    return cfg
+    return yaml.safe_load(config_path(name).read_text(encoding="utf-8"))
 
 
 def list_dataset_configs() -> list[str]:
     out = []
     for p in sorted(CONFIG_DIR.glob("*.yaml")):
         cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        if "features" in cfg or cfg.get("source", {}).get("kind") == "synthetic":
+        if "features" in cfg:
             out.append(p.stem)
     return out
 
@@ -421,16 +417,9 @@ def _prep_compas(cfg: dict, meta: dict) -> pd.DataFrame:
     return df
 
 
-def _prep_simulation(cfg: dict, meta: dict) -> pd.DataFrame:
-    from . import simulation
-    df, sim_meta = simulation.generate(cfg["generator"])
-    meta.update(sim_meta)
-    return df
-
-
 PREPROCESSORS = {
     "german_credit": _prep_german, "adult": _prep_adult, "heloc": _prep_heloc,
-    "gmc": _prep_gmc, "compas": _prep_compas, "simulation": _prep_simulation,
+    "gmc": _prep_gmc, "compas": _prep_compas,
 }
 
 
@@ -445,10 +434,9 @@ def build(name: str, force: bool = False) -> tuple[pd.DataFrame, dict]:
         return (pd.read_parquet(out / "data.parquet"),
                 json.loads((out / "meta.json").read_text(encoding="utf-8")))
     cfg = load_config(name)
-    kind = cfg["source"]["kind"]
-    info = {"kind": "synthetic"} if kind == "synthetic" else fetch_raw(cfg)
+    info = fetch_raw(cfg)
     meta: dict = {"name": name, "base": base_name(cfg), "source": info}
-    prep = PREPROCESSORS[base_name(cfg) if kind != "synthetic" else "simulation"]
+    prep = PREPROCESSORS[base_name(cfg)]
     df = prep(cfg, meta)
     order = [f["name"] for f in cfg["features"]]
     errors = validate_config(cfg, columns=list(df.columns))

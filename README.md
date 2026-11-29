@@ -114,12 +114,6 @@ favors it), LOF and yNN.
 
 (`*` = the three rules.)
 
-Simulations, where the truth is known: **`true_validity`**, the share of counterfactuals inside a truly
-favorable region (valid for the data, not only for the model: a search can converge on points the model
-accepts by mistake); `route_recall` and `route_recall_single` (a route counts only when a counterfactual
-satisfies it alone); `optimal_mode_found`, `local_only`, `modes_found`, `optimum_excess`. All of them also
-under the three rules. LR is reported apart in the bimodal one (it cannot represent the narrow box).
-
 **Statistics (planned):** paired comparisons of each QD variant against its own GA, Holm-corrected,
 over (dataset, model) blocks with seeds averaged; Friedman across all methods as a summary.
 
@@ -132,8 +126,6 @@ over (dataset, model) blocks with seeds averaged; Friedman across all methods as
 | HELOC | OpenML 45554 v2 | main |
 | Give Me Some Credit | OpenML 45577 | main |
 | COMPAS | ProPublica, Guidotti's actionability (`compas_guidotti.yaml`) | appendix |
-| Routes | `configs/simulation.yaml` (+ `_shuffled`), frozen 2026-11-20 | known strategies |
-| Bimodal | `configs/simulation_bimodal.yaml`, frozen 2026-11-28 | local vs global optimum |
 
 `data/manifest.jsonl` pins id, version and md5 of every dataset. Explained models: logistic
 regression, random forest and a small MLP, all with balanced class weights. GMC drops the rows with
@@ -147,10 +139,9 @@ cfqd/
 ├── schema.py  datasets.py  models.py  model.py   data, explained models, query counter
 ├── operators.py  descriptor.py  archive.py        constraint repair, strategy × effort grid, archive
 ├── metrics.py  evaluation.py                      distances, plausibility, k-matched selection
-├── simulation.py                                  routes and bimodal generators + ground truth
 ├── experiment.py                                  batch runner and per-instance summary
 └── methods/  dice.py  random_search.py  selection.py   DiCE and its QD variants; random search; selection helpers
-configs/        datasets; experiments/ main, simulation_routes, simulation_bimodal, smoke
+configs/        datasets; experiments/ main, smoke
 scripts/        run_batch.py
 tests/          pytest suite
 ```
@@ -179,9 +170,11 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
   dropped on 2026-11-28: it is a coarsening of the MAP-Elites grid, so it favored MAP-Elites.
 - **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
-  simulation metrics on the same k; `route_recall_single`; selection rules B and C; `true_validity`;
-  `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
-- **Simulations are frozen** before any method is run on them; a change needs a new file.
+  selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
+- **The simulations are out of this branch** (2026-11-29): the focus for now is DiCE with QD
+  against the methods without QD on the real datasets. The routes and bimodal simulations, their
+  configs, tests and metrics are kept in the branch `simulacao` (commit `d9a97b7`), under review by
+  Vitor.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
@@ -202,7 +195,7 @@ history up to commit `d9b73ba`.
 
 | Who | Part |
 | --- | --- |
-| Mary | methods (`methods/`), descriptor, archive, evaluation, simulations |
+| Mary | methods (`methods/`), descriptor, archive, evaluation |
 | Marcelo | datasets, models, batch runner |
-| Vitor | metrics, statistics |
+| Vitor | metrics, statistics, review of the simulations (branch `simulacao`) |
 | Israel | analysis, literature review, writing |

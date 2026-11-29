@@ -17,7 +17,7 @@ CONFIGS = D.list_dataset_configs()
 
 
 def test_all_expected_configs_exist():
-    for name in ["german_credit", "adult", "heloc", "gmc", "compas", "compas_guidotti", "simulation"]:
+    for name in ["german_credit", "adult", "heloc", "gmc", "compas", "compas_guidotti"]:
         assert name in CONFIGS
 
 

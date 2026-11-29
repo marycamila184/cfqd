@@ -1,5 +1,6 @@
 """Batch runner: output files, manifest robustness, single-threaded workers."""
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -24,15 +25,22 @@ def test_read_manifest_skips_lines_broken_by_concurrent_appends(tmp_path):
     assert all(json.loads(line) for line in lines) and len(lines) == 2
 
 
-def test_run_config_writes_one_manifest_file_per_configuration(tmp_path, monkeypatch):
-    # build the synthetic data and train the model in temporary folders, so the test never
-    # touches the versioned data/manifest.jsonl or the repository's data/ and models/
+def _isolated_data(tmp_path, monkeypatch):
+    """Build German Credit from a copy of its raw file and train the model in temporary
+    folders, so the test needs no network and never touches the versioned
+    data/manifest.jsonl or the repository's data/ and models/."""
+    raw = D.DATA_DIR / "raw" / "german_credit"
+    shutil.copytree(raw, tmp_path / "data" / "raw" / "german_credit")
     monkeypatch.setattr(D, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(M, "MODELS_DIR", tmp_path / "models")
+
+
+def test_run_config_writes_one_manifest_file_per_configuration(tmp_path, monkeypatch):
+    _isolated_data(tmp_path, monkeypatch)
     out = tmp_path / "results"
-    exp = dict(name="t", datasets=["simulation"], models=["lr"], methods={"random": {}}, seeds=[0],
+    exp = dict(name="t", datasets=["german_credit"], models=["lr"], methods={"random": {}}, seeds=[0],
                budgets=[300], n_instances=1, out=str(out), model_params={})
-    key = RunKey("simulation", "lr", "random", 0)
+    key = RunKey("german_credit", "lr", "random", 0)
     entry = run_config(key, exp)
     assert is_done(key, exp)
     assert (out / "manifest" / f"{key.stem}.json").exists()
@@ -48,8 +56,7 @@ def test_run_config_searches_with_one_thread_per_library(tmp_path, monkeypatch):
     thread pool must be limited to 1, and the caller's limits restored afterwards."""
     import threadpoolctl
     from cfqd import experiment as E
-    monkeypatch.setattr(D, "DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path / "models")
+    _isolated_data(tmp_path, monkeypatch)
     seen = []
     real = E.summarize
 
@@ -57,9 +64,9 @@ def test_run_config_searches_with_one_thread_per_library(tmp_path, monkeypatch):
         seen.extend(i["num_threads"] for i in threadpoolctl.threadpool_info())
         return real(*a, **k)
     monkeypatch.setattr(E, "summarize", spy)
-    exp = dict(name="t", datasets=["simulation"], models=["lr"], methods={"random": {}}, seeds=[0],
+    exp = dict(name="t", datasets=["german_credit"], models=["lr"], methods={"random": {}}, seeds=[0],
                budgets=[300], n_instances=1, out=str(tmp_path / "results"), model_params={})
     before = [i["num_threads"] for i in threadpoolctl.threadpool_info()]
-    run_config(RunKey("simulation", "lr", "random", 0), exp)
+    run_config(RunKey("german_credit", "lr", "random", 0), exp)
     assert seen and set(seen) == {1}
     assert [i["num_threads"] for i in threadpoolctl.threadpool_info()] == before
