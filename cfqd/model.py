@@ -31,8 +31,7 @@ class CountingModel:
         return None if self.budget is None else self.budget - self.n_queries
 
     def charge(self, n: int) -> None:
-        """Count n queries made outside predict_proba (e.g. Wachter's gradient
-        forward passes, which go straight to the torch module)."""
+        """Count n queries (raises BudgetExceeded if they do not fit in the budget)."""
         if self.budget is not None and self.n_queries + n > self.budget:
             raise BudgetExceeded(f"query budget of {self.budget} exhausted")
         self.n_queries += n

@@ -1,7 +1,7 @@
-"""Metrics (plan 5.5), computed in a single place for every method.
+"""Per-counterfactual metrics, computed in one place for every method.
 
-Starting point for T12. Formulas follow Guidotti (2024) and CARLA.
-To do: plausibility (nearest neighbor, LOF) and yNN; add a test for each metric.
+Formulas follow Guidotti (2024) (distance) and CARLA (redundancy). Plausibility, yNN,
+count diversity and the k-matched subset are in evaluation.py.
 """
 from __future__ import annotations
 
@@ -11,16 +11,15 @@ from .schema import Constraint, DatasetSpec
 
 
 def guidotti_distance(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) -> float:
-    """MAD-weighted L1 on numeric features + fraction of differing categorical features."""
-    num = [j for j, f in enumerate(spec.features) if not f.is_categorical]
-    cat = [j for j, f in enumerate(spec.features) if f.is_categorical]
-    d_num = 0.0
-    if num:
-        mads = np.array([spec.features[j].mad or 1.0 for j in num])
-        d_num = float(np.mean(np.abs(x[num] - x_cf[num]) / mads))
-    d_cat = float(np.mean(x[cat] != x_cf[cat])) if cat else 0.0
-    w_num, w_cat = len(num) / spec.d, len(cat) / spec.d
-    return w_num * d_num + w_cat * d_cat
+    """Guidotti (2024) distance: (1/d) * [sum of |change| / MAD over numeric AND ordinal
+    features + number of differing nominal features]. Ordinals count levels (moving 3
+    levels costs 3 times moving 1), assuming equally spaced levels; before 2026-11-28
+    they counted as a 0/1 mismatch, like nominals."""
+    nom = np.array([f.is_nominal for f in spec.features])
+    mads = np.array([f.mad or 1.0 for f in spec.features])
+    d_num = float(np.sum(np.abs(x[~nom] - x_cf[~nom]) / mads[~nom]))
+    d_nom = float(np.sum(x[nom] != x_cf[nom]))
+    return (d_num + d_nom) / spec.d
 
 
 def l0(x: np.ndarray, x_cf: np.ndarray) -> int:
@@ -57,15 +56,22 @@ def constraint_violations(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) ->
 
 
 def mean_pairwise_distance(cfs: np.ndarray, spec: DatasetSpec) -> float:
-    k = len(cfs)
+    """Mean Guidotti distance over all pairs; one vectorized row at a time (O(k) memory),
+    since a returned set can hold thousands of counterfactuals."""
+    C = np.asarray(cfs, dtype=float)
+    k = len(C)
     if k < 2:
         return 0.0
-    ds = [guidotti_distance(cfs[i], cfs[j], spec) for i in range(k) for j in range(i + 1, k)]
-    return float(np.mean(ds))
+    nom = np.array([f.is_nominal for f in spec.features])
+    w = 1.0 / np.array([f.mad or 1.0 for f in spec.features])[~nom]
+    num, cat = C[:, ~nom] * w, C[:, nom]
+    total = 0.0
+    for i in range(k - 1):
+        total += np.abs(num[i + 1:] - num[i]).sum() + (cat[i + 1:] != cat[i]).sum()
+    return float(total / spec.d / (k * (k - 1) / 2))
 
 
 def fitness(x: np.ndarray, x_cf: np.ndarray, spec: DatasetSpec) -> float:
-    """Elite quality: validity is a constraint (only valid CFs enter the archive);
-    among valid ones, closer is better. Bounded in (0, 1].
-    OPEN DECISION (plan 5.3): include plausibility?"""
+    """Quality used by the coverage / QD-score metrics: 1 / (1 + Guidotti distance), in (0, 1].
+    (dice_map_elites ranks its elites by DiCE's own loss instead.)"""
     return 1.0 / (1.0 + guidotti_distance(x, x_cf, spec))

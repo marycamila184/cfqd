@@ -1,4 +1,4 @@
-"""T6 acceptance criteria that can be checked without downloading anything."""
+"""Dataset configs and preprocessing, checked without downloading anything."""
 import sys
 from pathlib import Path
 
@@ -11,13 +11,13 @@ import pytest
 from cfqd import datasets as D
 from cfqd import Constraint, DatasetSpec, Feature, FeatureType
 from cfqd.metrics import constraint_violations
-from cfqd.operators import mutate, repair
+from cfqd.operators import random_neighbor, repair
 
 CONFIGS = D.list_dataset_configs()
 
 
 def test_all_expected_configs_exist():
-    for name in ["german_credit", "adult", "heloc", "gmc", "compas", "compas_guidotti", "simulation"]:
+    for name in ["german_credit", "adult", "heloc", "gmc", "compas", "compas_guidotti"]:
         assert name in CONFIGS
 
 
@@ -97,10 +97,36 @@ def test_sentinel_is_frozen_and_never_entered(sentinel_spec):
     x_na = np.array([-1.0, 2.0, 1.0])   # "does not apply"
     x_ok = np.array([4.0, 2.0, 0.0])
     for _ in range(300):
-        y = mutate(x_na, x_na, sentinel_spec, rng, p_mut=1.0, sigma=2.0)
+        y = random_neighbor(x_na, sentinel_spec, rng, n_changes=2, sigma=2.0)
         assert y[0] == -1.0
-        y = mutate(x_ok, x_ok, sentinel_spec, rng, p_mut=1.0, sigma=2.0)
+        y = random_neighbor(x_ok, sentinel_spec, rng, n_changes=2, sigma=2.0)
         assert y[0] >= 4.0 and y[0] != -1.0
     assert constraint_violations(x_ok, np.array([-1.0, 2.0, 0.0]), sentinel_spec) == 1
     assert constraint_violations(x_na, np.array([5.0, 2.0, 1.0]), sentinel_spec) == 1
     assert repair(np.array([-1.0, 2.0, 0.0]), x_ok, sentinel_spec)[0] == 4.0
+
+
+def test_gmc_drops_rows_with_income_at_most_one_before_winsorizing(tmp_path, monkeypatch):
+    """MonthlyIncome <= 1 turns DebtRatio into the absolute debt (debt / 1): those rows
+    are dropped, and the winsorization caps are computed on the cleaned data."""
+    import pandas as pd
+    cfg = D.load_config("gmc")
+    assert cfg["preprocessing"]["drop_at_most"] == {"MonthlyIncome": 1}
+    rng = np.random.default_rng(0)
+    n = 400
+    cols = [f["name"] for f in cfg["features"]]
+    df = pd.DataFrame({c: rng.integers(0, 5, n).astype(float) for c in cols})
+    df["MonthlyIncome"] = rng.uniform(1000, 9000, n)
+    df["DebtRatio"] = rng.uniform(0, 1, n)
+    bad = np.arange(n) < 20
+    df.loc[bad, "MonthlyIncome"] = np.where(np.arange(20) % 2, 0.0, 1.0)
+    df.loc[bad, "DebtRatio"] = 3000.0                 # debt / 1
+    df[cfg["target"]] = rng.integers(0, 2, n)
+    (tmp_path / "frame.parquet").parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(tmp_path / "frame.parquet")
+    monkeypatch.setattr(D, "raw_dir", lambda c: tmp_path)
+    meta = {}
+    out = D._prep_gmc(cfg, meta)
+    assert len(out) == n - 20 and (out["MonthlyIncome"] > 1).all()
+    assert meta["rows_dropped_at_most"] == {"MonthlyIncome": 20}
+    assert out["DebtRatio"].max() <= 1.0

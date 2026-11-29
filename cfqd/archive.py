@@ -1,8 +1,8 @@
 """Grid archive of elites (strategy × effort).
 
-Used by MAP-Elites and also to PROJECT the counterfactuals of the baselines
-(DiCE, Wachter, FACE, MOC) onto the same grid, so that coverage and QD-score
-are computed for every method.
+Used by the MAP-Elites replacements of DiCE's and MOC's GA, and to PROJECT the
+counterfactuals of every other method onto the same grid, so that coverage and
+QD-score are computed for every method.
 """
 from __future__ import annotations
 
@@ -22,9 +22,11 @@ class Elite:
 
 
 class GridArchive:
-    def __init__(self, descriptor: Descriptor, x_orig: np.ndarray):
+    def __init__(self, descriptor: Descriptor, x_orig: np.ndarray, fitness=None):
+        """fitness: callable(x, C) -> array; None = metrics.fitness (1 / (1 + distance))."""
         self.desc = descriptor
         self.x_orig = x_orig
+        self.fitness = fitness
         self.cells: dict[tuple, Elite] = {}
 
     def __len__(self) -> int:
@@ -36,7 +38,8 @@ class GridArchive:
         if all(s == 0 for s in strat):
             return False
         key = (strat, eff)
-        fit = fitness(self.x_orig, x_cf, self.desc.spec)
+        fit = (float(self.fitness(self.x_orig, x_cf)[0]) if self.fitness is not None
+               else fitness(self.x_orig, x_cf, self.desc.spec))
         cur = self.cells.get(key)
         if cur is None or fit > cur.fitness:
             self.cells[key] = Elite(x_cf.copy(), fit, found_at)
@@ -59,9 +62,3 @@ class GridArchive:
 
     def elites(self) -> np.ndarray:
         return np.array([e.x for e in self.cells.values()])
-
-    def coverage_curve(self, budgets: list[int]) -> list[float]:
-        """Coverage as a function of budget, based on found_at."""
-        n = self.desc.n_feasible_cells
-        found = np.array([e.found_at for e in self.cells.values()])
-        return [float(np.sum(found <= b)) / n for b in budgets]

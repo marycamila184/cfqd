@@ -1,7 +1,7 @@
 """Common output format: one CSV row per counterfactual.
 
 Fixed columns + one column per feature. Every method writes this format, and
-the metrics module (T12) and the figures (T14) read from it.
+the summaries and the figures read from it.
 """
 from __future__ import annotations
 

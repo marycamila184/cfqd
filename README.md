@@ -1,247 +1,242 @@
 # CFQD
 
-**A benchmark of Quality-Diversity algorithms for counterfactual explanations.**
+**Replacing the selection of DiCE's genetic algorithm with Quality-Diversity: do the counterfactuals hold or improve?**
 
 Course project for INFO7070 (Explainable Machine Learning, PPGInf/UFPR, Prof. Anderson Ara).
-Working title: *Beyond Optimization: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations*
-(previously *CFQD: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations*).
+Working title: *Beyond Optimization: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations*.
 
-## The idea
+## The question
 
-Most counterfactual methods treat generation as **optimization**: they return one solution,
-or a small set, and tend to converge to variations of the same change strategy.
-CFQD evaluates **Quality-Diversity (QD)** algorithms, which search for a repertoire of solutions
-that are both good and different from each other. All methods are compared under a common protocol.
+DiCE (Mothilal et al. 2020; the genetic search of `dice-ml`) finds counterfactuals with a genetic
+algorithm (GA). This project keeps DiCE as it is (its initialization, loss and crossover) and **replaces
+only the GA's selection** with Quality-Diversity (QD) selection. Random search, with no selection at
+all, is the sanity floor.
 
-The strategy map is the common yardstick: a **strategy × effort** grid.
-
-- **Strategy:** for each group of actionable features, whether the group increased, decreased or did not change (3^g combinations).
-- **Effort:** the normalized magnitude of the change, in bins.
-
-The counterfactuals of **every** method, QD or baseline, are projected onto this grid to measure
-coverage and QD-score. MAP-Elites is the only method that uses the grid during the search.
-
-### Research questions
-
-1. **QD vs. optimization:** do QD algorithms find more distinct strategies than DiCE, Wachter, FACE and MOC, without losing validity, proximity and plausibility?
-2. **QD vs. QD:** among MAP-Elites, NS, NSLC and surprise, which works best for counterfactuals, and does it depend on the dataset and the model?
+- **RQ1:** in DiCE, does QD selection keep the quality of the counterfactuals and increase their
+  diversity?
+- **RQ2:** which QD mechanism works best (MAP-Elites, NS, NSLC, surprise, novelty + surprise), and does
+  it depend on the dataset and the model?
 
 ## Methods
 
-| Family | Method | Idea | Models |
+Phase 1 (the course project: presentation on 2026-12-03, full method on 2026-12-05): DiCE only.
+Phase 2 (for a paper): MOC as a second base method, decided after phase 1.
+
+| Name | Selection | What it tests |
+| --- | --- | --- |
+| `dice_genetic` | DiCE's GA exactly as in `dice-ml` 0.12 | the DiCE people use (reference) |
+| `dice_genetic_fixed` | the same GA with its two bugs fixed | **the main comparison** |
+| `dice_genetic_full` | DiCE's GA with its bugs, without the early stop | ablation: the bugs alone |
+| `dice_genetic_fixed_early` | the fixed GA with DiCE's early stop (the faithful corrected DiCE) | ablation: the early stop alone |
+| `dice_archive` | `dice_genetic_fixed` + returns every valid candidate it evaluated | does QD win only by keeping its history? |
+| `dice_noselect` | no selection: parents drawn uniformly from the current population; returns every valid candidate | the selection floor: does any selection help? |
+| `dice_map_elites` | MAP-Elites on the strategy × effort grid, quality = −DiCE loss | QD |
+| `dice_ns` | novelty search on the continuous behavior vector | QD |
+| `dice_nslc` | novelty + local competition, NSGA-II ranking | QD |
+| `dice_surprise` | surprise search | QD |
+| `dice_novelty_surprise` | 0.5 novelty + 0.5 surprise | QD |
+| `random` | none: neighbors of x with 1-3 changes, every valid one kept | is naive sampling near x enough? |
+
+Every DiCE variant (`cfqd/methods/dice.py`) runs inside `dice-ml`: the same KD-tree initialization
+(nearest training points of the desired class), the same loss (hinge y-loss + 0.2 proximity +
+0.2 sparsity), the same crossover and population size (10 × `total_CFs` = 100). Only the selection of
+parents, and what is kept and returned, changes. `total_CFs` = 10, the k of the set metrics.
+
+**DiCE's GA has two bugs** in `dice-ml` 0.12, fixed in `dice_genetic_fixed` and every variant built on it
+(the QD ones use its mutation), and reported in the paper:
+
+- continuous mutation draws `uniform(low, low)`, so it always sets the feature to its minimum
+  (open upstream pull request [#472](https://github.com/interpretml/DiCE/pull/472)); the fix draws over
+  [low, high] and rounds to the feature's decimal precision, as `dice-ml`'s own random init does (so
+  integer features such as age stay integer);
+- parents are drawn from the "first half" of a population that `np.unique` has re-sorted
+  lexicographically, not from the fitter half (no upstream report found).
+
+**Equal effort.** `dice-ml`'s GA stops once its best loss is stable for 5 generations, after a few
+hundred queries out of 10,000 (German 548, Adult 446, GMC 378 on one instance). Every other variant,
+the fixed GA included, searches until the budget or `dice-ml`'s limit of 500 generations.
+
+**2×2 ablation.** The fixed GA differs from DiCE's in two things, the bugs and the early stop, and the
+ablation separates them:
+
+| | early stop (as `dice-ml`) | no early stop (equal effort) |
+| --- | --- | --- |
+| with the bugs | `dice_genetic` | `dice_genetic_full` |
+| fixed | `dice_genetic_fixed_early` | `dice_genetic_fixed` |
+
+A test checks that `dice_genetic_full` with the early stop switched on reproduces `dice_genetic`
+exactly. Without the early stop, the buggy GA runs its 500 generations but spends only about 300
+queries: its population stalls, and repeated rows are free because each distinct row is charged once.
+
+**Adapter rules shared by every variant:** each distinct row is charged once per explanation (DiCE
+re-predicts its elites every generation); the KD-tree's predictions of the training set are free (the
+training labels are treated as known); the KD initialization's random fallback is capped (uncapped, it
+could spend the whole budget one row at a time); post-hoc sparsity is off (the comparison is about the
+search); when the budget runs out a variant returns what it holds. DiCE's per-value label decoding
+(95% of its run time) is replaced by a vectorized one that gives the same DataFrame (tested).
+
+**QD variants.** Validity is a constraint: only valid candidates (DiCE's y-loss = 0) enter the archive or
+the population; until one exists, parents come from the fitter half by DiCE's loss. Parents are drawn
+uniformly from the archive (MAP-Elites) or the population (novelty family, μ = 50, k = 15, one archive
+addition per generation). A child identical to a population member is not re-inserted (it is free, being
+cached, and copies would crowd out diversity). MAP-Elites also keeps the valid counterfactuals that change
+only ungrouped features (DiCE's GA keeps them too); the coverage metric ignores them. What each variant
+returns: the 10 best of the last population (GA), every valid candidate evaluated (archive control), the
+elites (MAP-Elites), archive + final population (novelty family).
+
+**The two floors answer different questions.** `dice_noselect` keeps DiCE's initialization (training
+points, so most features change) and crossover and removes selection: it is the floor of the selection
+comparison, and it returns every valid candidate like the archive control, so the two differ only in
+selection. `random` is outside DiCE: neighbors of x with 1-3 changes under the same constraints, which
+asks whether naive sampling near x is already enough. Integer-valued features (detected from the data,
+as `dice-ml` does) are rounded, so every method returns the same kind of values.
+
+## What is measured
+
+Every method returns a set of a different size (DiCE's GA its 10 elites, MAP-Elites one per cell, the
+archive control and random search every valid candidate), so set-level metrics are taken on the
+**same k = 10** counterfactuals for every method. Three rules pick them (column suffix), and a claim is
+made only if it holds under all three:
+
+| Rule | Suffix | Picks | Favors |
 | --- | --- | --- | --- |
-| QD | MAP-Elites | keeps the best solution in each grid cell | LR, RF, NN |
-| QD | Novelty Search (NS) | rewards novel behavior, ignoring quality | LR, RF, NN |
-| QD | NSLC | novelty plus local competition on quality | LR, RF, NN |
-| QD | Surprise / Novelty + Surprise | rewards deviation from predicted behavior | LR, RF, NN |
-| Baseline | Wachter (2017) | smallest change via gradient; returns 1 counterfactual | LR, NN (no gradient for RF) |
-| Baseline | DiCE (2020) | set with a diversity term (`genetic` mode; `random` mode as a second baseline) | LR, RF, NN |
-| Baseline | FACE (2020) | paths through dense regions of the data | LR, RF, NN (after adaptation) |
-| Baseline | MOC (2020) | NSGA-II with 4 objectives; returns the Pareto front | LR, RF, NN |
+| A | `_at_10` | the closest to x, then farthest-point (`select_k`) | large sets, on diversity |
+| B | `_at_10_near` | the 10 closest to x | proximity |
+| C | `_at_10_loss` | the 10 of lowest DiCE loss (`DiceLoss`, tested equal to `dice-ml`'s) | DiCE's own criterion |
 
-LR = logistic regression, RF = random forest, NN = shallow neural network.
+Rule C judges every method, random search included, by the yardstick DiCE itself optimizes; for the GA,
+whose 10 elites are its lowest-loss members, it changes nothing.
 
-## Datasets
+Metrics follow Guidotti (2024), reported **side by side with a ranking per metric**, plus a distance ×
+diversity plot per method (diversity alone rewards large changes):
+
+| Guidotti (2024) | Column |
+| --- | --- |
+| size | `n_valid` |
+| validity | `success`, `validity` |
+| dissimilarity (distance, count) | `dist_mean_at_10*`, `dist_min`, `l0_mean_at_10*`, `dice_loss_mean_at_10*` |
+| implausibility | `implausibility_mean_at_10*` |
+| discriminative power | to implement |
+| actionability | `violations` |
+| diversity (distance, count) | `diversity_at_10*`, `count_diversity_at_10*` |
+| runtime | `seconds` |
+
+Instability (Guidotti's last metric) is left out: it needs the explanation of neighbors of every
+instance, about twice the cost of a run. Secondary: `coverage` and `coverage_shuffled` (the
+strategy × effort grid, with the YAML groups and reshuffled; MAP-Elites searches with this grid, so it
+favors it), LOF and yNN.
+
+(`*` = the three rules.)
+
+**Statistics (planned):** paired comparisons of each QD variant against `dice_genetic_fixed` and
+against `dice_noselect`, Holm-corrected, over (dataset, model) blocks with seeds averaged; Friedman
+across all methods as a summary.
+
+## Data
 
 | Dataset | Source | Role |
 | --- | --- | --- |
-| South German Credit | UCI 522 (not the classic Statlog one) | main; validates the MOC port |
-| Adult | UCI 2 (no `fnlwgt`; `education-num` only) | main |
-| HELOC | OpenML **45554** v2 (rows with only −9 dropped; −9/−8/−7 as missing) | main |
-| Give Me Some Credit | OpenML 45577 (= Kaggle data) | optional |
-| COMPAS | ProPublica (`compas.yaml` strict, `compas_guidotti.yaml` runnable) | appendix |
-| Simulation | `configs/simulation.yaml` (known routes, parameters frozen 2026-11-20) | simulation study |
+| South German Credit | UCI 522 | main |
+| Adult | UCI 2 | main |
+| HELOC | OpenML 45554 v2 | main |
+| Give Me Some Credit | OpenML 45577 | main |
+| COMPAS | ProPublica, Guidotti's actionability (`compas_guidotti.yaml`) | appendix |
 
-`data/manifest.jsonl` pins id, version and md5 of every dataset. `cfqd.datasets.build(name)` downloads and
-preprocesses one dataset (cached under `data/`); `cfqd.datasets.load_dataset(name, seed)` returns the split.
+`data/manifest.jsonl` pins id, version and md5 of every dataset. Explained models: logistic
+regression, random forest and a small MLP, all with balanced class weights. GMC drops the rows with
+`MonthlyIncome` ≤ 1 (1.9%): there `DebtRatio` = debt / income is the absolute debt, which stretched its
+range to 1,782; after the drop the range is 0-3.2.
+
+## Status
+
+| Run | Code | State |
+| --- | --- | --- |
+| Main: 5 datasets × 3 models × 10 seeds × 10 methods = 1,500 configurations | `e9a2b78` | complete, no failures; `results/main/` |
+| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`) | `d9a97b7` | implemented and tested, not run yet (the first attempt was stopped) |
+
+Preliminary reading of the main run at 10,000 queries, before the paired statistics: QD selection
+raises diversity, but on the real datasets it also moves farther from x and raises DiCE's loss;
+MAP-Elites is the best balance (rule C: diversity 0.54 against 0.24 for `dice_genetic_fixed`, loss
+0.046 against 0.040). The fixed GA converges on a single point: the bugs of the
+original worked as an accidental source of diversity.
 
 ## Layout
 
-✅ = done · ➕ = to do
-
 ```text
 cfqd/
-├── configs/
-│   ├── german_credit.yaml       ✅ checked against the T6 table and the UCI codebook
-│   ├── adult.yaml  heloc.yaml  gmc.yaml                      ✅
-│   ├── compas.yaml (strict, g=0)  compas_guidotti.yaml (g=1)  ✅ open decision 3
-│   ├── simulation.yaml  simulation_shuffled.yaml             ✅ frozen generator parameters
-│   └── experiments/ smoke.yaml  v1.yaml  full.yaml  simulation.yaml   ✅ batch grids
-├── cfqd/
-│   ├── schema.py                ✅ features, types, constraints, groups, ranges and MAD (+ sentinel)
-│   ├── datasets.py              ✅ download (md5), preprocessing, HELOC tests, YAML validator, manifest
-│   ├── models.py                ✅ LR and NN in PyTorch, LR sklearn (check), RF; one predict_proba
-│   ├── model.py                 ✅ CountingModel: query counter and budget (+ charge())
-│   ├── operators.py             ✅ constraint-aware mutation and crossover (shared with MOC)
-│   ├── descriptor.py            ✅ strategy × effort and feasible cells
-│   ├── archive.py               ✅ grid, coverage, QD-score, baseline projection
-│   ├── metrics.py               ✅ distance, L0, validity, redundancy, violations, diversity
-│   │                            ➕ plausibility (nearest neighbor, LOF), yNN
-│   ├── results.py               ✅ CSV with one row per counterfactual
-│   ├── experiment.py            ✅ batch logic: grid, registry, budget curves, summaries, manifest
-│   ├── simulation.py            ✅ generator with known routes + route recall
-│   ├── plots.py                 ✅ budget-curve figures (fixed color per method)
-│   └── methods/
-│       ├── base.py              ✅ common interface
-│       ├── map_elites.py        ✅ MAP-Elites (minimal version)
-│       ├── novelty.py           ➕ NS and NSLC
-│       ├── surprise.py          ➕ surprise and novelty + surprise
-│       ├── moc.py               ➕ port with pymoo (moc_original and moc_shared)
-│       ├── dice.py              ✅ dice-ml adapter (genetic + random), anytime fallback
-│       ├── wachter.py           ✅ CARLA port (same loss, lambda schedule and stop rule)
-│       └── face.py              ✅ extracted from CARLA, predict_proba, CARLA bugs fixed
-├── scripts/
-│   ├── run_batch.py             ✅ datasets × models × methods × seeds × budgets (--dry-run, --jobs, resumable)
-│   ├── build_report_data.py     ✅ aggregates results/full_rerun into the data files of the results page
-│   ├── compare_runs.py          ✅ compares two runs of a grid row by row (reproducibility, C4)
-│   └── validate_moc.R           ➕ original MOC (counterfactuals package) to validate the port
-├── report/
-│   └── index.html               ✅ source of the group results page (5 datasets, budget curves, checks)
-├── reports/
-│   ├── full_run_results.en.md   ✅ results of the full run and open concerns C1–C20 (also .pt-BR.md)
-│   └── accuracies.csv           ✅ test accuracy of the explained models
-├── paper/
-│   └── 01_abstract_intro_related_work.en.md   ✅ draft: abstract, introduction, related work
-├── results/                     see "What is versioned and what is generated" below
-├── notebooks/
-│   ├── 01_t6_datasets_and_constraints.ipynb    ✅ acquisition, HELOC tests, YAML validation, T6 checklist
-│   ├── 02_t5_models.ipynb                      ✅ training, Guidotti accuracies, T5 checklist
-│   ├── 03_t9_t11_baselines.ipynb               ✅ DiCE / Wachter / FACE, CARLA success-rate check
-│   ├── 04_t13_batch_execution.ipynb            ✅ dry run, cost estimate, budget curves
-│   ├── 05_simulation_local_optima.ipynb        ✅ route recall, shuffled-descriptor robustness
-│   └── analysis.ipynb           ➕ Friedman, Nemenyi and map figures
-├── examples/
-│   ├── demo_synthetic.py        ✅ full pipeline on made-up data
-│   └── simulation.py            ✅ simulation study, quick run
-└── tests/
-    ├── test_basic.py            ✅ constraints, feasible cells and budget
-    ├── test_datasets.py         ✅ T6 criteria: schema, categories, groups, sentinel, leakage
-    ├── test_methods.py          ✅ DiCE/Wachter/FACE: constraints, budget; LR torch vs sklearn
-    ├── test_simulation.py       ✅ generator, route recall, shuffled descriptor
-    ├── test_experiment.py       ✅ atomic per-configuration manifest, tolerant manifest reader
-    └── test_metrics.py          ➕ one test per metric
+├── schema.py  datasets.py  models.py  model.py   data, explained models, query counter
+├── operators.py  descriptor.py  archive.py        constraint repair, strategy × effort grid, archive
+├── metrics.py  evaluation.py                      distances, plausibility, k-matched selection
+├── experiment.py  aggregate.py                    batch runner, per-instance summary, aggregated tables
+└── methods/  dice.py  random_search.py  selection.py   DiCE and its QD variants; random search; selection helpers
+configs/        datasets; experiments/ main, smoke
+scripts/        run_batch.py, aggregate_results.py
+tests/          pytest suite
+notebooks/      dataset and model checks (T5, T6)
+paper/          the paper draft (ACM sigconf; its own README)
 ```
-
-### What is versioned and what is generated
-
-| Path | In git | How to get it |
-| --- | --- | --- |
-| `data/manifest.jsonl` | yes | pins id, version and md5 of every dataset |
-| `data/raw/`, `data/processed/` | no | `cfqd.datasets.build(name)` downloads (md5-checked) and preprocesses |
-| `models/` | no | trained on demand per seed by `cfqd.models.get_model` (deterministic) |
-| `results/full_rerun/summary/`, `results/full_rerun/manifest.jsonl` | yes | one row per instance × budget of the 700-configuration run (~12 MB); `compare_with_full.csv` is the C4 check against the first run, which is kept only in the git history (commit `6a04788`) |
-| `results/carla_check/summary/`, `results/carla_check/manifest.jsonl` | yes | the CARLA success-rate check (notebook 03) |
-| `results/simulation/summary/`, `results/simulation/manifest.jsonl` | yes | simulation study, full design (66 configurations, `configs/experiments/simulation.yaml`) |
-| `results/full_rerun/runs/` | no | one row per counterfactual (~200 MB); rerun `configs/experiments/full.yaml` (~6 h on 6 cores) or ask for the copy of the first run on the group Drive |
-| `results/report/` | no | `python scripts/build_report_data.py` |
-| other `results/*` (smoke, curve_demo, simulation_quick) | no | rebuilt by the notebooks |
-
-## Division of work
-
-| Who | Files | Plan tasks |
-| --- | --- | --- |
-| **Mary** | `operators.py`, `descriptor.py`, `archive.py`, `methods/map_elites.py`, `novelty.py`, `surprise.py` | T4, T8, T10 |
-| **Marcelo** | `configs/*.yaml`, `datasets.py`, `models.py`, `methods/dice.py`, `wachter.py`, `face.py`, `scripts/run_batch.py` (with Mary), `simulation.py`, `examples/simulation.py` | T3, T5, T6, T9, T11, T13, simulation study |
-| **Vitor** | `metrics.py`, `tests/test_metrics.py`, `scripts/validate_moc.R` | T1, T7, T12 |
-| **Israel** | `notebooks/analysis.ipynb` (or Vitor), literature review, writing, references | T2, T14, T18 |
-| **TBD** | `methods/moc.py` | T11 |
-
-Order that unblocks the rest: `datasets.py` and `models.py` → `dice.py` and `wachter.py` → `moc.py` → `novelty.py` and `surprise.py` → `run_batch.py`.
 
 ## How to run
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu   # Python 3.12
 python -m pytest -q tests
-python examples/demo_synthetic.py
-python scripts/run_batch.py --config configs/experiments/smoke.yaml            # ~2 min
-python scripts/run_batch.py --config configs/experiments/v1.yaml --dry-run    # grid and cost
-python scripts/run_batch.py --config configs/experiments/v1.yaml --jobs 4     # resumable
-python scripts/run_batch.py --config configs/experiments/full.yaml --jobs 6   # full grid (~6 h on 6 cores) -> results/full_rerun
-python scripts/run_batch.py --config configs/experiments/simulation.yaml      # simulation study -> results/simulation
-python scripts/build_report_data.py                                           # data of the results page (report/index.html)
-python scripts/compare_runs.py --old RUN_DIR --new RUN_DIR                    # row-by-row comparison of two runs
+python scripts/run_batch.py --config configs/experiments/smoke.yaml --jobs 8      # minutes
+python scripts/run_batch.py --config configs/experiments/main.yaml --dry-run
+python scripts/run_batch.py --config configs/experiments/main.yaml --jobs 22      # resumable
 ```
 
-Registering a new method for the batch runner (NS, NSLC, surprise, MOC):
+Results go to `results/<experiment>/`: `summary/` (one row per instance × budget), `runs/` (one row
+per counterfactual) and one manifest per configuration (code version, data md5, parameters, library
+versions). `python scripts/aggregate_results.py results/main` writes `aggregate/by_seed.csv` (mean over
+the instances, per dataset × model × method × seed × budget, the input of the paired statistics) and
+`aggregate/table.csv` (mean and standard deviation over seeds, one row per metric, rule and k). Only the
+manifest and `aggregate/` are versioned; a single counterfactual counts as diversity 0 there. Each
+configuration runs single-threaded (`threadpool_limits(1)`); parallelism is across configurations.
 
-```python
-from cfqd.experiment import register
-register("novelty", lambda params, ds, exp: NoveltySearch(**params))   # needs_gradient=False
-```
+## Decisions
 
-## Plugging in a new method
+- **Distance: Guidotti (2024), with MAD.** d(x, c) = (1/d) · [Σ |Δ| / MAD over numeric and ordinal
+  features + number of changed nominal features], the standard of Wachter et al. (2017) and DiCE. MAD
+  rather than the feature's range because a range stretched by outliers makes absurd moves look cheap.
+  Ordinals count levels (moving 3 levels costs 3 times moving 1), assuming equally spaced levels.
+- **Grid-blind diversity only.** An "alternative grid" (which groups changed × number of changes) was
+  dropped on 2026-11-28: it is a coarsening of the MAP-Elites grid, so it favored MAP-Elites.
+- **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
+  Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
+  selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
+  The 2×2 ablation was added on 2026-11-29, after the same look.
+- **The simulations were removed** (2026-11-29): the focus for now is DiCE with QD against the
+  methods without QD on the real datasets, and the simulation strategy will be redesigned. The
+  routes and bimodal simulations are in the git history up to commit `d9a97b7`.
+- **Post-hoc sparsity is off** for every method (`dice-ml`'s default is 0.1). GA against QD stays fair,
+  but DiCE against random search does not: see the open issues.
+- **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
+  the training data; a model trained with other parameters or on other data is retrained.
 
-```python
-from cfqd.methods.base import CFResult, CounterfactualMethod
-
-class Dice(CounterfactualMethod):
-    name = "dice_genetic"
-
-    def _search(self, x, model, spec, desired, rng):
-        # ALWAYS query the model through model.predict / model.predict_proba,
-        # never through the original model: that is what counts the queries.
-        cfs = ...  # array (k, d), in the same encoding as spec
-        return CFResult(self.name, cfs, n_queries=0, seconds=0.0)
-```
-
-`explain()` resets the counter, applies the budget, measures time and fills in `n_queries` and `seconds`.
-External libraries that call the model on their own (such as DiCE) must receive the
-`CountingModel` as their model, or a wrapper that forwards calls to it.
-
-Projecting any method onto the grid:
-
-```python
-arch = GridArchive(Descriptor(spec), x)
-arch.add_many(res.cfs[valid_mask])
-arch.coverage(), arch.qd_score(), arch.n_strategies()
-```
-
-## Decisions made
-
-- **Language:** Python. R is used only to validate the MOC port.
-- **MOC:** Python port using pymoo's NSGA-II, in two versions: `moc_original` (the R operators, for validation) and `moc_shared` (the CFQD operators, for the main comparison).
-- **CARLA:** not a dependency; the FACE code is extracted and adapted.
-- **DiCE:** `genetic` mode for all three models; the full grid also runs `random` mode (`dice_random`).
-- **Wachter:** does not run on RF (no gradient). Statistics: a global Friedman test without Wachter, plus a separate analysis with LR and NN only.
-- **Budget:** curves across budgets instead of a single budget. Baselines may use the extra budget.
-- **Validity is a constraint:** only valid counterfactuals enter the grid. **Fitness:** `1 / (1 + Guidotti distance)`.
-- **Coverage:** computed over **feasible** cells, excluding cells made impossible by constraints.
-- **Metrics:** names and formulas from Guidotti (2024) and CARLA, plus redundancy.
-- **Constraints:** immutable, increase-only, irreversible and excluded-from-mutation are distinct categories.
-- **Sentinel (HELOC):** `Feature.sentinel` is a per-instance rule (in `operators.repair` and
-  `metrics.constraint_violations`): an instance holding the sentinel keeps it; others can never move into it.
-- **Target:** `y` is re-coded so that 1 = favorable for every dataset (`favorable_class` in the YAML is the raw
-  label); `desired = 1` always.
-- **Seeds:** one seed controls split (70/30 stratified), training and search; models live in `models/<dataset>/seed<k>/`.
-- **Budget curves:** each budget is an independent run with the same search seed (exact archive snapshot for MAP-Elites).
-- **Wachter:** CARLA's loss, Adam(0.01, amsgrad), 1000-step inner loop, lambda -= 0.05; the budget replaces the
-  timeout; ordinal features optimized with straight-through rounding; constraints enforced.
-- **DiCE:** anytime fallback: if the budget runs out, the valid members of the last evaluated population are returned.
-  KD-tree init fix (`_kd_init_fill`): dice-ml's uncapped one-row-at-a-time random init stalled on COMPAS (a uniform
-  draw is valid with probability 0.035%), so success was 0.00; random draws are now capped at a fifth of the remaining
-  budget and the other retrieved neighbours fill the population. Identical to dice-ml where it already worked.
-- **FACE:** up to 500 candidates (in graph order) are projected onto the constraints and checked (was 50).
+The earlier design (one shared pipeline with a GA family and a QD family, 8 methods) is in the git
+history up to commit `d9b73ba`.
 
 ## Open issues
 
-- [ ] Fitness: include plausibility in elite quality? (plan, 5.3)
-- [ ] Nominal features in the descriptor: today a change only in a nominal feature counts as "increased". Keep it, add a "changed" state, or handle it separately?
-- [ ] Calibrate the effort bins on one dataset before the next run. The full run used uncalibrated bins
-  (`effort_edges: [0.1, 0.25, 0.5, 1.0]`); see concern C11 in the full-run report.
-- [x] Check `german_credit.yaml` against the T6 constraint table.
-- [x] HELOC: OpenML 45554 v2 confirmed (md5 pinned). Missing values: indicator + sentinel on the three big columns.
-- [ ] HELOC: the "missing = never happened" test holds only for `MSinceMostRecentDelq` (95%); it FAILS for
-  `NetFractionInstallBurden` (6%) and `MSinceMostRecentInqexcl7days` (54%). Their sentinel now means "unknown". Group decision.
-- [ ] `train_predictions`: DiCE's KD-tree and FACE's graph label the training data uncounted ("free"). Keep, or count them?
-- [ ] COMPAS: strict (g=0, nothing runs) vs Guidotti actionability (g=1). The plan's "accuracy > 0.65 = leakage" rule
-  fires (0.67) although no leaking column is used; 0.67 matches Dressel & Farid (2018).
-- [ ] German Credit NN: 0.74 (mean of 5 seeds) vs 0.81 in Guidotti; RF within range. Not tuned on the test set.
-- [ ] Integer-valued numeric features (age, counts) are mutated to fractional values by `operators.mutate`
-  (DiCE rounds them). Add an `integer` flag to `Feature` and round in `clip`?
-- [ ] MOC owner (plan, pending 1).
-- [ ] Wachter beats CARLA's success rate on Adult + NN (1.00 vs 0.50) and COMPAS + NN (0.94 vs 0.66), confirmed with
-  200 instances per cell (full-run report, §2.8). Stop rule and lambda schedule are CARLA's; the difference is the
-  model, the constraints and CARLA's timeout. Check with CARLA's ANN architecture.
-- [ ] Simulation study: the full design already ran on 2026-11-21 (`results/simulation`, full-run report §2.7);
-  the plan was a small version by Dec 3 and the full design in the paper extension.
+- [ ] Run the 2×2 ablation on the real datasets.
+- [ ] Decide on post-hoc sparsity: apply `dice-ml`'s step to the final 10 of every method and report
+  before and after (possible offline, from the saved counterfactuals).
+- [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
+  and at every budget.
+- [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
+- [ ] German Credit models stay below the majority class even with class weights.
+- [ ] Paper (`paper/`, target ACM TELO): results, contributions and conclusion wait for the paired
+  statistics; check the GECCO format rules against the TELO author guidelines.
+- [ ] `notebooks/01`, `02` hold outputs from before class weights and the GMC cleaning (the cells that
+  listed the simulations were cleared); re-run them.
+- [ ] Phase 2: MOC as a second base method (Python port or R).
+
+## Division of work
+
+| Who | Part |
+| --- | --- |
+| Mary | methods (`methods/`), descriptor, archive, evaluation |
+| Marcelo | datasets, models, batch runner |
+| Vitor | metrics, statistics |
+| Israel | analysis, literature review, writing |

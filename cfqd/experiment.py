@@ -1,4 +1,4 @@
-"""Batch execution (T13): datasets x models x methods x seeds x budgets.
+"""Batch execution: datasets x models x methods x seeds x budgets.
 
 One CONFIGURATION = (dataset, model, method, seed). For each configuration the
 same ``n_instances`` test instances (predicted unfavorable by that model) are
@@ -6,18 +6,14 @@ explained at every budget of the curve. Budgets are measured in model
 queries (``CountingModel``), never in time.
 
 Budget curves: each budget is an independent run with the SAME search seed.
-For anytime methods (MAP-Elites) a run at budget b is the exact prefix of a run
-at a larger budget, so this gives the exact state of the archive at every
-checkpoint; for one-shot methods (DiCE, Wachter, FACE) it is the only honest
-way to measure them at a given budget.
+Every method stops when its budget runs out and returns what it holds then.
 
-Outputs, under the experiment's ``out`` folder (e.g. results/full_rerun); resumable:
-a configuration whose runs/ and summary/ files exist is skipped::
+Outputs, under the experiment's ``out`` folder (resumable: a configuration whose summary
+exists is skipped)::
 
-    <out>/runs/<dataset>__<model>__<method>__seed<k>.csv       one row per counterfactual
-    <out>/summary/<dataset>__<model>__<method>__seed<k>.csv    one row per (instance, budget)
-    <out>/manifest/<dataset>__<model>__<method>__seed<k>.json  one file per configuration
-    <out>/manifest.jsonl                                       all of manifest/, rebuilt at the end of a run
+    runs/<dataset>__<model>__<method>__seed<k>.csv      one row per counterfactual
+    summary/<dataset>__<model>__<method>__seed<k>.csv   one row per (instance, budget)
+    manifest/<stem>.json, manifest.jsonl                one entry per configuration
 """
 from __future__ import annotations
 
@@ -40,6 +36,8 @@ from . import datasets as D
 from . import models as M
 from .archive import GridArchive
 from .descriptor import Descriptor
+from .evaluation import (DiceLoss, Plausibility, count_diversity, select_k, select_lowest,
+                         select_nearest, shuffled_descriptors)
 from .metrics import constraint_violations, guidotti_distance, l0, mean_pairwise_distance
 from .model import CountingModel
 from .results import to_frame
@@ -49,48 +47,36 @@ DEFAULT_BUDGETS = [500, 1000, 2000, 5000, 10000]
 
 
 # ================================================================ registry
-def _map_elites(p, ds, exp):
-    from .methods import MapElites
-    p = {"effort_edges": exp.get("effort_edges"), **p}
-    return MapElites(**p)
-
-
-def _dice(method):
+# DiCE's and MOC's genetic search, their QD replacements (the GA's selection swapped
+# for MAP-Elites or novelty search) and random search as the sanity floor.
+# name -> factory(params, ds, experiment) -> CounterfactualMethod
+def _dice(selection: str, **fixed):
     def make(p, ds, exp):
         from .methods import Dice
-        p = {"train_predictions": exp.get("train_predictions", "free"), **p}
-        return Dice(ds.X_train, ds.y_train, ds.spec, method=method, **p)
+        return Dice(ds.X_train, ds.y_train, ds.spec, selection=selection,
+                    **{"effort_edges": exp.get("effort_edges"), **fixed, **p})
     return make
 
 
-def _wachter(p, ds, exp):
-    from .methods import Wachter
-    return Wachter(**p)
+def _random(p, ds, exp):
+    from .methods import RandomSearch
+    return RandomSearch(**p)
 
 
-def _face(p, ds, exp):
-    from .methods import Face
-    p = {"train_predictions": exp.get("train_predictions", "free"), **p}
-    return Face(ds.X_train, **p)
-
-
-# name -> (factory, needs_gradient). NS, NSLC, surprise and MOC register here.
 REGISTRY = {
-    "map_elites": (_map_elites, False),
-    "dice_genetic": (_dice("genetic"), False),
-    "dice_random": (_dice("random"), False),
-    "wachter": (_wachter, True),
-    "face_knn": (_face, False),
+    **{f"dice_{s}": _dice(s) for s in
+       ("genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc", "surprise",
+        "novelty_surprise")},
+    # 2 x 2 ablation of dice-ml's GA: bugs x early stop (dice_genetic = bugs + early stop,
+    # dice_genetic_fixed = fixed + full budget)
+    "dice_genetic_full": _dice("genetic_full"),
+    "dice_genetic_fixed_early": _dice("genetic_fixed", early_stop=True),
+    "random": _random,
 }
 
 
-def register(name: str, factory, needs_gradient: bool = False) -> None:
-    """factory(params: dict, ds: Dataset, experiment: dict) -> CounterfactualMethod"""
-    REGISTRY[name] = (factory, needs_gradient)
-
-
 def build_method(name: str, params: dict, ds, exp: dict):
-    factory, _ = REGISTRY[name]
+    factory = REGISTRY[name]
     m = factory(dict(params or {}), ds, exp)
     m.name = name
     return m
@@ -116,7 +102,6 @@ def load_experiment(path: str | Path) -> dict:
     exp.setdefault("budgets", DEFAULT_BUDGETS)
     exp.setdefault("n_instances", 10)
     exp.setdefault("out", "results")
-    exp.setdefault("train_predictions", "free")
     exp.setdefault("model_params", {})
     exp["methods"] = {k: (v or {}) for k, v in exp["methods"].items()}
     unknown = set(exp["methods"]) - set(REGISTRY)
@@ -137,8 +122,6 @@ def expand_grid(exp: dict) -> tuple[list[RunKey], list[tuple[RunKey, str]]]:
                     k = RunKey(ds_name, model, method, int(seed))
                     if no_action:
                         skipped.append((k, "no actionable feature (strict actionability)"))
-                    elif REGISTRY[method][1] and model == "rf":
-                        skipped.append((k, "method needs a gradient; RF has none"))
                     else:
                         keys.append(k)
     return keys, skipped
@@ -172,19 +155,40 @@ def search_seed(seed: int, row: int) -> int:
 
 # ================================================================ metrics
 def redundancy_batch(cm: CountingModel, x: np.ndarray, cfs: np.ndarray, desired: int) -> np.ndarray:
-    """Same definition as metrics.redundancy (CARLA), vectorized: one batch per CF."""
+    """Same definition as metrics.redundancy (CARLA), vectorized: ONE model call for every
+    (counterfactual, changed feature) pair (returned sets can hold ~10,000 rows)."""
+    cfs = np.atleast_2d(np.asarray(cfs, dtype=float))
     out = np.zeros(len(cfs), dtype=int)
-    for k, c in enumerate(cfs):
-        changed = np.flatnonzero(np.abs(x - c) > 1e-9)
-        if len(changed) == 0:
-            continue
-        Y = np.repeat(c[None], len(changed), axis=0)
-        Y[np.arange(len(changed)), changed] = x[changed]
-        out[k] = int(np.sum(cm.predict_uncounted(Y) == desired))
+    if len(cfs) == 0:
+        return out
+    rows, cols = np.nonzero(np.abs(cfs - x) > 1e-9)
+    if len(rows) == 0:
+        return out
+    Y = cfs[rows].copy()
+    Y[np.arange(len(rows)), cols] = x[cols]                # revert one changed feature
+    ok = (cm.predict_uncounted(Y) == desired).astype(int)
+    np.add.at(out, rows, ok)
     return out
 
 
-def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None) -> dict:
+K_MATCHED = (1, 5, 10)
+
+
+def selection_rules(V, x, spec, k, loss=None) -> dict:
+    """The rules that pick the same k counterfactuals from every method, by column suffix:
+      ""       A: the closest to x, then farthest-point (spread out)
+      "_near"  B: the k closest to x
+      "_loss"  C: the k of lowest DiCE loss (DiCE's own criterion; needs ``loss``)
+    A favors methods with large returned sets on diversity, B and C on proximity; a claim is
+    made only if it holds under every rule."""
+    rules = {"": select_k(V, x, spec, k), "_near": select_nearest(V, x, spec, k)}
+    if loss is not None:
+        rules["_loss"] = select_lowest(loss, k)
+    return rules
+
+
+def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
+              dice_loss=None) -> dict:
     cfs = np.asarray(res.cfs, dtype=float)
     if cfs.size == 0:
         cfs = np.empty((0, spec.d))
@@ -193,6 +197,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None) -> dict:
     arch = GridArchive(desc, x)
     arch.add_many(V)
     dists = np.array([guidotti_distance(x, c, spec) for c in V])
+    loss = dice_loss(x, V) if (dice_loss is not None and len(V)) else (np.zeros(0) if dice_loss else None)
     row = dict(
         n_cfs=len(cfs), n_valid=int(valid.sum()),
         validity=float(valid.mean()) if len(cfs) else np.nan,
@@ -205,11 +210,43 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None) -> dict:
         violations=int(sum(constraint_violations(x, c, spec) for c in cfs)),
         diversity=mean_pairwise_distance(V, spec) if len(V) > 1 else np.nan,
         redundancy_mean=float(redundancy_batch(cm, x, V, desired).mean()) if len(V) else np.nan,
+        dice_loss_mean=float(loss.mean()) if loss is not None and len(loss) else np.nan,
+        dice_loss_min=float(loss.min()) if loss is not None and len(loss) else np.nan,
         n_queries=int(res.n_queries), seconds=float(res.seconds),
         anytime_fallback=bool(res.extra.get("anytime_fallback", False)),
     )
-    if truth is not None:
-        row.update(truth.summary(x, V))
+    # Set-level metrics at the SAME k for every method (DiCE returns its 10 elites, MAP-Elites one
+    # per filled cell, the archive control and random search every valid candidate), picked by
+    # each of the selection rules; a normalized QD-score; plausibility.
+    nf = desc.n_feasible_cells
+    row["qd_score_norm"] = row["qd_score"] / nf if nf else np.nan
+    pc = plaus.per_cf(V) if (plaus is not None and len(V)) else None
+    for k in K_MATCHED:
+        for rule, idx in selection_rules(V, x, spec, k, loss).items():
+            sfx = f"_at_{k}{rule}"
+            Vk = V[idx]
+            ak = GridArchive(desc, x)
+            ak.add_many(Vk)
+            row[f"coverage{sfx}"] = ak.coverage() if nf else np.nan
+            row[f"n_cells{sfx}"] = len(ak)
+            row[f"n_strategies{sfx}"] = ak.n_strategies()
+            row[f"dist_mean{sfx}"] = float(dists[idx].mean()) if len(idx) else np.nan
+            row[f"l0_mean{sfx}"] = float(np.mean([l0(x, c) for c in Vk])) if len(idx) else np.nan
+            row[f"diversity{sfx}"] = mean_pairwise_distance(Vk, spec) if len(idx) > 1 else np.nan
+            row[f"count_diversity{sfx}"] = count_diversity(Vk)
+            row[f"implausibility_mean{sfx}"] = float(pc["implausibility"][idx].mean()) if pc else np.nan
+            row[f"lof_outlier_frac{sfx}"] = float(pc["lof_outlier"][idx].mean()) if pc else np.nan
+            row[f"dice_loss_mean{sfx}"] = (float(loss[idx].mean()) if loss is not None and len(idx)
+                                           else np.nan)
+    # Coverage with the YAML groups reassigned at random: the grouping is a subjective choice.
+    covs = []
+    for d in shuffled_descriptors(spec, n=5, seed=0, effort_edges=list(desc.effort_edges)):
+        a = GridArchive(d, x)
+        a.add_many(V)
+        covs.append(a.coverage() if d.n_feasible_cells else np.nan)
+    row["coverage_shuffled"] = float(np.nanmean(covs)) if covs else np.nan
+    if plaus is not None:
+        row.update(plaus.summary(V))
     return row
 
 
@@ -230,8 +267,25 @@ def code_version() -> str:
     return f"src:{h.hexdigest()[:10]}"
 
 
+def library_versions() -> dict:
+    """Versions a run depends on beyond Python and torch: the cached models are pickles tied
+    to the scikit-learn that trained them, and DiCE's search depends on dice-ml, numpy and pandas."""
+    from importlib.metadata import version
+    return {k: version(dist) for k, dist in
+            (("sklearn", "scikit-learn"), ("numpy", "numpy"), ("pandas", "pandas"), ("dice_ml", "dice-ml"))}
+
+
 def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
-    """Run one configuration over all instances and budgets; write its files."""
+    """Run one configuration over all instances and budgets; write its files.
+    Single-threaded: run_grid parallelizes across configurations, and native pools
+    (OpenBLAS, the OpenMP of sklearn's neighbor searches) default to one thread per core,
+    which with --jobs 22 oversubscribed the machine ~20x (main run, 28/11)."""
+    from threadpoolctl import threadpool_limits
+    with threadpool_limits(limits=1):
+        return _run_config(key, exp, verbose)
+
+
+def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     t0 = time.perf_counter()
     import torch
     torch.set_num_threads(1)
@@ -240,11 +294,10 @@ def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     cm = CountingModel(model)
     method = build_method(key.method, exp["methods"][key.method], ds, exp)
     desc = Descriptor(ds.spec, exp.get("effort_edges"))
-    truth = None
-    if ds.cfg["source"]["kind"] == "synthetic":
-        from .simulation import GroundTruth
-        truth = GroundTruth.from_meta(ds.meta)
+    plaus = (Plausibility(ds.X_train, ds.y_train, cm, ds.spec, ds.desired, seed=key.seed)
+             if exp.get("plausibility", True) else None)
     positions = select_instances(ds, cm, exp["n_instances"], key.seed)
+    dice_loss = DiceLoss(ds.X_train, ds.spec)   # rule C, the same for every method
     cf_frames, rows = [], []
     for pos in positions:
         row_id = int(ds.idx_test[pos])
@@ -258,7 +311,7 @@ def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
                                           seed=key.seed, instance_id=row_id, budget=int(b)))
             r = dict(dataset=key.dataset, model=key.model, method=key.method, seed=key.seed,
                      instance_id=row_id, budget=int(b))
-            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, truth))
+            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, plaus, dice_loss))
             rows.append(r)
         if verbose:
             print(f"  {key.stem} instance {row_id} done", flush=True)
@@ -273,15 +326,15 @@ def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
         key=key.stem, dataset=key.dataset, model=key.model, method=key.method, seed=key.seed,
         budgets=sorted(exp["budgets"]), n_instances=len(positions),
         method_params=exp["methods"][key.method], effort_edges=list(desc.effort_edges),
-        train_predictions=exp.get("train_predictions"), code=code_version(),
+        code=code_version(),
         dataset_md5=ds.meta.get("source", {}).get("md5"),
-        generator_hash=ds.meta.get("generator_hash"), seconds=round(time.perf_counter() - t0, 2),
-        python=platform.python_version(), torch=torch.__version__,
+        seconds=round(time.perf_counter() - t0, 2),
+        python=platform.python_version(), torch=torch.__version__, versions=library_versions(),
         finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     # Every file is written to a temporary name and renamed (atomic). One manifest file per
     # configuration: parallel workers appending to a shared manifest.jsonl corrupted lines
-    # (full run, 20/11). The summary goes last, since it is what marks a configuration done.
+    # (an earlier run, 2026-11-20). The summary goes last, since it marks a configuration done.
     (o / "manifest").mkdir(parents=True, exist_ok=True)
     for sub, name, write in (
         ("runs", f"{key.stem}.csv", lambda p: cf_df.to_csv(p, index=False)),

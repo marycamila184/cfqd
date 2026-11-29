@@ -1,19 +1,24 @@
 # Paper drafts
 
-Target venue: GECCO 2027, published by ACM. The sections are drafted here in Markdown for review on GitHub and are
-moved to Overleaf once the text is stable.
+Target venue: ACM Transactions on Evolutionary Learning and Optimization (TELO), which follows the ACM Policy on
+Authorship, the ACM Peer Review Policy and its own author guidelines (https://dl.acm.org/journal/telo/author-guidelines).
+What matters for the drafts:
 
-| File | Content |
-| --- | --- |
-| `01_abstract.md` | Title, abstract, CCS concepts and keywords |
-| `02_introduction.md` | Section 1 |
-| `03_related_work.md` | Section 2 |
-| `04_method.md` | Material for Section 3, moved from the related work and not yet rewritten |
-| `references.bib` | Every reference cited in the drafts, ready for `ACM-Reference-Format` |
+- **Double-blind review.** The submission is anonymized: no names, affiliations or links to the repository.
+- **Reproducibility.** TELO expects reproducibility artifacts, such as the code uploaded to Zenodo, anonymized for
+  review.
+- **Generative AI.** It cannot be an author. AI used only to help write the text no longer has to be disclosed, while
+  AI used in the research itself (code, analysis, figures) is reported in the method. The named authors are
+  responsible for all content, including accuracy, citations and plagiarism.
+- **Format.** ACM asks for review manuscripts in a single column, `\documentclass[manuscript]{acmart}`.
+
+The GECCO 2027 rules below were a trial and are kept for reference. The sections are drafted here in Markdown for
+review on GitHub and are moved to Overleaf once the text is stable.
 
 ## Format rules
 
-From the ACM `acmart` template documentation and the GECCO 2027 call for papers (sources at the end).
+From the ACM `acmart` template documentation and the GECCO 2027 call for papers (sources at the end). They are
+GECCO's rules, including those on generative AI. For TELO, the summary above applies.
 
 - **Template.** ACM `acmart` class with the `sigconf` format, which is the default for proceedings. The GECCO 2027
   call gives the header `\documentclass[dvipsnames, format=sigconf, anonymous=true, review=true]{acmart}`. Check it

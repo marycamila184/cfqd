@@ -1,19 +1,18 @@
-"""Training of the three explained models (T5).
+"""Training of the three explained models, all with balanced class weights.
 
-| kind  | model                          | used by                         |
-|-------|--------------------------------|---------------------------------|
-| lr    | logistic regression, PyTorch   | every method (Wachter included) |
-| lr_sk | logistic regression, sklearn   | conference only (T5 criterion)  |
-| rf    | random forest, sklearn         | model-agnostic methods only     |
-| nn    | MLP, PyTorch, 2 hidden, ReLU   | every method (Wachter included) |
+| kind  | model                          | role                                   |
+|-------|--------------------------------|----------------------------------------|
+| lr    | logistic regression, PyTorch   | explained model                        |
+| lr_sk | logistic regression, sklearn   | check only: must agree with ``lr``     |
+| rf    | random forest, sklearn         | explained model                        |
+| nn    | MLP, PyTorch, 2 hidden, ReLU   | explained model                        |
 
-Wachter needs a gradient, so LR and NN are PyTorch. Every model takes the
-SAME input as the rest of cfqd (float vector in spec order, categorical
-codes 0..k-1) and exposes ``predict_proba``; the encoding (standardization,
+Every model takes the SAME input as the rest of cfqd (float vector in spec order,
+categorical codes 0..k-1) and exposes ``predict_proba``; the encoding (standardization,
 one-hot) lives inside the model. ``CountingModel`` wraps any of them.
 
-Files (plan, section 2; one folder per seed because one seed controls the
-split, the training and the search)::
+Files (one folder per seed, because one seed controls the split, the training and
+the search)::
 
     models/<dataset>/seed<k>/logreg_pt.pt  logreg_sk.pkl  trees.pkl  mlp.pt  metrics.json
 """
@@ -36,12 +35,27 @@ REPO = Path(__file__).resolve().parents[1]
 MODELS_DIR = REPO / "models"
 FILES = {"lr": "logreg_pt.pt", "lr_sk": "logreg_sk.pkl", "rf": "trees.pkl", "nn": "mlp.pt"}
 MODEL_KINDS = ("lr", "rf", "nn")      # the three explained models
+# class_weight "balanced" (2026-11-28): without it the GMC models (93% favorable) reached a
+# balanced accuracy of only ~0.57 and German Credit RF/NN barely beat the majority class.
+# Weights are n / (2 n_c), as in sklearn; accuracy may drop, balanced accuracy rises.
 DEFAULTS = {
-    "lr": {"C": 1.0},
-    "rf": {"n_estimators": 100, "min_samples_leaf": 5},
+    "lr": {"C": 1.0, "class_weight": "balanced"},
+    "rf": {"n_estimators": 100, "min_samples_leaf": 5, "class_weight": "balanced"},
     "nn": {"hidden": [32, 16], "lr": 1e-3, "batch_size": 256, "max_epochs": 100,
-           "patience": 10, "weight_decay": 1e-4},
+           "patience": 10, "weight_decay": 1e-4, "class_weight": "balanced"},
 }
+
+
+def sample_weights(y, class_weight) -> np.ndarray:
+    """Per-sample weights: ones, or sklearn's 'balanced' n / (n_classes * n_c)."""
+    y = np.asarray(y)
+    if class_weight is None:
+        return np.ones(len(y))
+    if class_weight != "balanced":
+        raise ValueError(f"class_weight must be None or 'balanced', not {class_weight!r}")
+    classes, counts = np.unique(y, return_counts=True)
+    w = {c: len(y) / (len(classes) * n) for c, n in zip(classes, counts)}
+    return np.array([w[v] for v in y])
 
 # Published accuracies (Guidotti 2024, 70/30 split): compare as a RANGE, not equality.
 GUIDOTTI_ACC = {
@@ -94,8 +108,7 @@ class Encoder:
 class EncodedNet(nn.Module):
     """Raw cfqd vector -> encoding -> MLP (hidden=[] gives logistic regression).
 
-    The encoding is differentiable w.r.t. numeric/ordinal inputs, which is
-    what Wachter optimizes; nominal inputs go through a (constant) one-hot.
+    Numeric and ordinal inputs are standardized; nominal inputs go through a one-hot.
     """
 
     def __init__(self, enc: Encoder, hidden: list[int]):
@@ -182,9 +195,9 @@ class SklearnModel:
 
 
 # ================================================================ training
-def train_lr_torch(X, y, enc: Encoder, seed: int, C: float = 1.0) -> TorchModel:
-    """Full-batch L-BFGS on the same objective as sklearn's LogisticRegression(C):
-    mean log-loss + ||w||^2 / (2 C n), intercept not penalized."""
+def train_lr_torch(X, y, enc: Encoder, seed: int, C: float = 1.0, class_weight=None) -> TorchModel:
+    """Full-batch L-BFGS on the same objective as sklearn's LogisticRegression(C, class_weight):
+    (1/n) sum_i w_i log-loss_i + ||w||^2 / (2 C n), intercept not penalized."""
     torch.manual_seed(seed)
     net = EncodedNet(enc, hidden=[])
     Xt = torch.as_tensor(X, dtype=torch.float32)
@@ -192,7 +205,7 @@ def train_lr_torch(X, y, enc: Encoder, seed: int, C: float = 1.0) -> TorchModel:
     lin = net.net[0]
     opt = torch.optim.LBFGS(net.parameters(), lr=1.0, max_iter=500, tolerance_grad=1e-7,
                             tolerance_change=1e-10, history_size=20, line_search_fn="strong_wolfe")
-    bce = nn.BCEWithLogitsLoss()
+    bce = nn.BCEWithLogitsLoss(weight=torch.as_tensor(sample_weights(y, class_weight), dtype=torch.float32))
     reg = 1.0 / (2.0 * C * len(y))
 
     def closure():
@@ -207,22 +220,24 @@ def train_lr_torch(X, y, enc: Encoder, seed: int, C: float = 1.0) -> TorchModel:
     return TorchModel(net, "lr")
 
 
-def train_lr_sklearn(X, y, enc: Encoder, seed: int, C: float = 1.0) -> SklearnModel:
-    est = LogisticRegression(C=C, max_iter=5000, random_state=seed).fit(enc.transform(X), y)
+def train_lr_sklearn(X, y, enc: Encoder, seed: int, C: float = 1.0, class_weight=None) -> SklearnModel:
+    est = LogisticRegression(C=C, max_iter=5000, random_state=seed,
+                             class_weight=class_weight).fit(enc.transform(X), y)
     return SklearnModel(est, enc, "lr_sk")
 
 
-def train_rf(X, y, seed: int, n_estimators: int = 100, min_samples_leaf: int = 5) -> SklearnModel:
+def train_rf(X, y, seed: int, n_estimators: int = 100, min_samples_leaf: int = 5,
+             class_weight=None) -> SklearnModel:
     """Trees take the integer codes directly (no one-hot)."""
     est = RandomForestClassifier(n_estimators=n_estimators, min_samples_leaf=min_samples_leaf,
-                                 n_jobs=-1, random_state=seed).fit(X, y)
+                                 class_weight=class_weight, n_jobs=-1, random_state=seed).fit(X, y)
     est.set_params(n_jobs=1)  # methods query small batches: threading overhead dominates
     return SklearnModel(est, None, "rf")
 
 
 def train_mlp(X, y, enc: Encoder, seed: int, hidden=(32, 16), lr: float = 1e-3,
               batch_size: int = 256, max_epochs: int = 100, patience: int = 10,
-              weight_decay: float = 1e-4) -> TorchModel:
+              weight_decay: float = 1e-4, class_weight=None) -> TorchModel:
     """Adam + early stopping on a 10% stratified validation split of the TRAIN set."""
     torch.manual_seed(seed)
     tr, va = train_test_split(np.arange(len(y)), test_size=0.1, stratify=y, random_state=seed)
@@ -230,9 +245,12 @@ def train_mlp(X, y, enc: Encoder, seed: int, hidden=(32, 16), lr: float = 1e-3,
     ytr = torch.as_tensor(y[tr], dtype=torch.float32)
     Xva = torch.as_tensor(X[va], dtype=torch.float32)
     yva = torch.as_tensor(y[va], dtype=torch.float32)
+    sw = torch.as_tensor(sample_weights(y, class_weight), dtype=torch.float32)
+    wtr, wva = sw[tr], sw[va]
     net = EncodedNet(enc, hidden=list(hidden))
     opt = torch.optim.Adam(net.parameters(), lr=lr, weight_decay=weight_decay)
-    bce = nn.BCEWithLogitsLoss()
+    def bce(logits, target, w):
+        return nn.functional.binary_cross_entropy_with_logits(logits, target, weight=w)
     gen = torch.Generator().manual_seed(seed)
     best, best_state, wait = np.inf, None, 0
     for _ in range(max_epochs):
@@ -241,11 +259,11 @@ def train_mlp(X, y, enc: Encoder, seed: int, hidden=(32, 16), lr: float = 1e-3,
         for i in range(0, len(perm), batch_size):
             b = perm[i:i + batch_size]
             opt.zero_grad()
-            bce(net(Xtr[b]), ytr[b]).backward()
+            bce(net(Xtr[b]), ytr[b], wtr[b]).backward()
             opt.step()
         net.eval()
         with torch.no_grad():
-            v = float(bce(net(Xva), yva))
+            v = float(bce(net(Xva), yva, wva))
         if v < best - 1e-5:
             best, wait = v, 0
             best_state = {k: t.clone() for k, t in net.state_dict().items()}
@@ -282,14 +300,34 @@ def load_model(dataset: str, seed: int, kind: str):
     return TorchModel.load(path) if path.suffix == ".pt" else SklearnModel.load(path)
 
 
+def training_params(kind: str, params: dict | None) -> dict:
+    return {**DEFAULTS.get(kind.replace("_sk", ""), {}), **(params or {})}
+
+
+def data_fingerprint(ds) -> str:
+    """Short hash of the training data, so a rebuilt dataset invalidates its models."""
+    import hashlib
+    h = hashlib.sha256(np.ascontiguousarray(ds.X_train, dtype=float).tobytes())
+    h.update(np.ascontiguousarray(ds.y_train, dtype=np.int64).tobytes())
+    return h.hexdigest()[:16]
+
+
 def get_model(ds, kind: str, params: dict | None = None, force: bool = False):
-    """Load the model of (dataset, seed, kind), training and saving it if missing."""
+    """Load the model of (dataset, seed, kind), training and saving it if missing.
+    A cached model trained with OTHER parameters (e.g. before class weighting) or on
+    other data (e.g. new preprocessing) is retrained: params.json stores both."""
     path = model_dir(ds.name, ds.seed) / FILES[kind]
-    if path.exists() and not force:
+    ppath = model_dir(ds.name, ds.seed) / "params.json"
+    want = {"params": json.loads(json.dumps(training_params(kind, params))),
+            "data": data_fingerprint(ds)}
+    stored = json.loads(ppath.read_text(encoding="utf-8")) if ppath.exists() else {}
+    if path.exists() and not force and stored.get(kind) == want:
         return load_model(ds.name, ds.seed, kind)
     model = _train(kind, ds, params or {})
     path.parent.mkdir(parents=True, exist_ok=True)
     model.save(path)
+    stored[kind] = want
+    ppath.write_text(json.dumps(stored, indent=2), encoding="utf-8")
     _write_metrics(ds, kind, model)
     return model
 

@@ -1,9 +1,9 @@
-"""Dataset acquisition, preprocessing and constraint files (T3/T6).
+"""Dataset acquisition, preprocessing and constraint files.
 
 One YAML per dataset in ``configs/`` (same schema read by ``DatasetSpec.from_yaml``)
 plus a few extra keys used only here:
 
-    source            where the raw file comes from (kind: openml | uci | url | synthetic)
+    source            where the raw file comes from (kind: openml | uci | url)
     favorable_class   raw label of the favorable class. ``y`` is ALWAYS re-coded as
                       1 = favorable, 0 = unfavorable, so ``desired = 1`` for every dataset
                       and the class is never inferred from the label order.
@@ -11,7 +11,7 @@ plus a few extra keys used only here:
     preprocessing     dataset-specific options (HELOC missing values, GMC tails...)
     ungrouped         mutable features deliberately outside every group
 
-Layout (plan, section 2)::
+Layout::
 
     data/raw/<base>/                 file as downloaded + SOURCE.json (md5)
     data/processed/<name>/data.parquet  features (integer-coded categoricals) + y
@@ -43,7 +43,7 @@ from .schema import Constraint, DatasetSpec, Feature, FeatureType
 REPO = Path(__file__).resolve().parents[1]
 CONFIG_DIR = REPO / "configs"
 DATA_DIR = REPO / "data"
-TEST_SIZE = 0.3  # 70/30 stratified, same protocol as Guidotti (plan, section 2)
+TEST_SIZE = 0.3  # 70/30 stratified, same protocol as Guidotti (2024)
 
 # COMPAS columns that leak the label (or are the COMPAS score itself).
 COMPAS_LEAKY = {
@@ -54,7 +54,7 @@ COMPAS_LEAKY = {
     "vr_offense_date", "vr_charge_desc",
 }
 
-# HELOC "does not apply" hypothesis (plan 3.3): if the column is missing, the
+# HELOC "does not apply" hypothesis: if the column is missing, the
 # sibling column (which has no missing values) should hold the expected value.
 HELOC_SIBLINGS = {
     "MSinceMostRecentDelq": ("PercentTradesNeverDelq", 100),
@@ -85,18 +85,14 @@ def config_path(name: str) -> Path:
 
 
 def load_config(name: str) -> dict:
-    cfg = yaml.safe_load(config_path(name).read_text(encoding="utf-8"))
-    if cfg.get("source", {}).get("kind") == "synthetic":
-        from . import simulation
-        cfg = simulation.expand_config(cfg)
-    return cfg
+    return yaml.safe_load(config_path(name).read_text(encoding="utf-8"))
 
 
 def list_dataset_configs() -> list[str]:
     out = []
     for p in sorted(CONFIG_DIR.glob("*.yaml")):
         cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        if "features" in cfg or cfg.get("source", {}).get("kind") == "synthetic":
+        if "features" in cfg:
             out.append(p.stem)
     return out
 
@@ -120,9 +116,9 @@ REQUIRED_KEYS = ("name", "target", "favorable_class", "source", "groups", "featu
 
 
 def validate_config(cfg: dict, columns: list[str] | None = None) -> list[str]:
-    """Schema validator for the T6 constraint files. Returns a list of errors (empty = ok).
+    """Schema validator for the constraint files. Returns a list of errors (empty = ok).
 
-    Checks the T6 acceptance criteria:
+    Checks:
       - required keys, valid types and constraint categories
       - no feature listed twice (a feature in two constraint categories at once)
       - every feature is in a group, OR frozen, OR declared in ``ungrouped``
@@ -370,7 +366,14 @@ def _prep_gmc(cfg: dict, meta: dict) -> pd.DataFrame:
         bad = df[dc["columns"]].isin(dc["values"]).any(axis=1)
         df = df[~bad].reset_index(drop=True)
         meta["rows_dropped_error_codes"] = int(bad.sum())
-    w = pp.get("winsorize_upper")
+    dm = pp.get("drop_at_most")   # {column: value}: drop rows with column <= value
+    if dm:
+        meta["rows_dropped_at_most"] = {}
+        for c, v in dm.items():
+            bad = df[c] <= v
+            meta["rows_dropped_at_most"][c] = int(bad.sum())
+            df = df[~bad].reset_index(drop=True)
+    w = pp.get("winsorize_upper")   # after the drops: caps come from the cleaned data
     if w:
         meta["winsorize_upper"] = {}
         for c in w["columns"]:
@@ -414,16 +417,9 @@ def _prep_compas(cfg: dict, meta: dict) -> pd.DataFrame:
     return df
 
 
-def _prep_simulation(cfg: dict, meta: dict) -> pd.DataFrame:
-    from . import simulation
-    df, sim_meta = simulation.generate(cfg["generator"])
-    meta.update(sim_meta)
-    return df
-
-
 PREPROCESSORS = {
     "german_credit": _prep_german, "adult": _prep_adult, "heloc": _prep_heloc,
-    "gmc": _prep_gmc, "compas": _prep_compas, "simulation": _prep_simulation,
+    "gmc": _prep_gmc, "compas": _prep_compas,
 }
 
 
@@ -438,10 +434,9 @@ def build(name: str, force: bool = False) -> tuple[pd.DataFrame, dict]:
         return (pd.read_parquet(out / "data.parquet"),
                 json.loads((out / "meta.json").read_text(encoding="utf-8")))
     cfg = load_config(name)
-    kind = cfg["source"]["kind"]
-    info = {"kind": "synthetic"} if kind == "synthetic" else fetch_raw(cfg)
+    info = fetch_raw(cfg)
     meta: dict = {"name": name, "base": base_name(cfg), "source": info}
-    prep = PREPROCESSORS[base_name(cfg) if kind != "synthetic" else "simulation"]
+    prep = PREPROCESSORS[base_name(cfg)]
     df = prep(cfg, meta)
     order = [f["name"] for f in cfg["features"]]
     errors = validate_config(cfg, columns=list(df.columns))
@@ -470,8 +465,7 @@ def _update_manifest(name: str, meta: dict) -> None:
     lines.append(dict(dataset=name, kind=src.get("kind"), id=src.get("id"),
                       version=src.get("version"), md5=src.get("md5"), url=src.get("url"),
                       n_rows=meta["n_rows"], n_features=meta["n_features"],
-                      favorable_rate=meta["favorable_rate"], built_at=meta["built_at"],
-                      generator_hash=meta.get("generator_hash")))
+                      favorable_rate=meta["favorable_rate"], built_at=meta["built_at"]))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(r, default=str) for r in lines) + "\n", encoding="utf-8")
 

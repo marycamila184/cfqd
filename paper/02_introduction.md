@@ -53,59 +53,57 @@ compares them with established counterfactual methods under a common protocol an
 
 In this paper we apply four QD algorithms to counterfactual generation, namely novelty search
 \cite{lehman2011abandoning}, novelty search with local competition \cite{lehman2011nslc}, surprise search
-\cite{gravina2019surprise} and MAP-Elites \cite{mouret2015mapelites}. Each individual is a point in the attribute
-space, mutated only in mutable attributes and within documented valid ranges. Candidates that do not flip the
-decision are not kept as counterfactuals, and among the valid ones quality decreases with the distance to the
-original instance. The behavior of a counterfactual is described on two axes. The strategy axis records, for each
-domain-defined group of attributes, whether the group increased, decreased or stayed unchanged, and the effort axis
-records how many attributes changed and by how much. With $g$ groups the strategy axis has at most $3^g$ states, and
-the mutability constraints make some of them unreachable.
+\cite{gravina2019surprise} and MAP-Elites \cite{mouret2015mapelites}. Rather than building a new generator around
+each of them, we take the genetic search of DiCE \cite{mothilal2020dice} as it is implemented in its library and
+replace only the step that selects the parents of each generation. The initialization from the nearest training
+points of the desired class, the loss that combines validity, proximity and sparsity, and the crossover stay as they
+are, so any difference in the returned counterfactuals comes from the selection. In the QD variants a candidate
+enters the population or the archive only if it flips the decision, and among the valid candidates quality is the
+negative of the DiCE loss. The behavior of a counterfactual is described on two axes. The strategy axis records, for
+each domain-defined group of attributes, whether the group increased, decreased or stayed unchanged, and the effort
+axis records how far the counterfactual is from the original instance. With $g$ groups the strategy axis has at most
+$3^g$ states, and the mutability constraints make some of them unreachable.
 
-All methods run in an open framework in which a common interface gives each method the same model wrapper and the
-same counter of model queries. We compare the QD algorithms with DiCE \cite{mothilal2020dice} in its genetic and
-random variants, the gradient method of \citet{wachter2018counterfactual} and FACE \cite{poyiadzi2020face}, on five
-tabular datasets (German Credit, Adult, HELOC, Give Me Some Credit and COMPAS) and three model families (logistic
-regression, random forest and a shallow neural network). Because the methods differ in how they use the query
-budget, results are reported as curves over several budgets rather than at a single one. The counterfactuals of every
-method, QD or baseline, are projected onto the same strategy-by-effort grid. We evaluate them on validity, proximity,
-sparsity, redundancy, constraint violations and cost in queries and time, following the definitions of
-\citet{guidotti2024counterfactual} and \citet{pawelczyk2021carla}, and on the coverage of the feasible cells of the
-grid and the QD-score, which come from the QD literature \cite{mouret2015mapelites,pugh2016qd}.
+Working inside the library also exposed two defects of its genetic search (version 0.12). The mutation of continuous
+attributes always sets the attribute to its lower bound, and the parents are drawn from the first half of a
+population sorted lexicographically by attribute values rather than by loss. We therefore report the search as released and a version
+with both defects corrected, and a factorial ablation separates the effect of the corrections from that of the rule
+that stops the search once its best loss stops improving. Two controls isolate the role of selection. The first
+keeps the corrected search and returns every valid candidate it evaluated, which tests whether a QD algorithm gains
+only by keeping its history, and the second draws parents uniformly from the population, which gives the floor of
+the comparison. A random search around the instance, outside DiCE, tests whether sampling near the instance is
+already enough. Every method uses the same model wrapper and the same counter of model queries, on five tabular
+datasets (German Credit, Adult, HELOC, Give Me Some Credit and COMPAS) and three model families (logistic regression,
+random forest and a shallow neural network), and results are reported over several query budgets. Since the methods
+return sets of different sizes, every set measure is computed on the same ten counterfactuals of each method, chosen
+by three rules, and a result is claimed only when it holds under all three. We report the measures defined by
+\citet{guidotti2024counterfactual}, namely validity, dissimilarity, implausibility, actionability, diversity and
+runtime, and as secondary measures the coverage of the feasible cells of the strategy-by-effort grid and the
+QD-score, which come from the QD literature \cite{mouret2015mapelites,pugh2016qd}.
 
-<!-- Pending in the two paragraphs above (Mary's review, PR #4):
-- MOC: add it to the baselines if the port (cfqd/methods/moc.py) is ready.
-- Plausibility: add it to the list of measures once it is in cfqd/metrics.py (Vitor).
-- Controlled simulation with known recourse paths: removed from this paragraph and from the findings. Describe it
-  concretely here (what is simulated and how recall is measured) once its design is settled.
+<!-- Pending in the two paragraphs above (Mary's review, PR #4, and the redesign of 2026-11-29):
+- MOC: second base method in phase 2, replacing the selection of its NSGA-II in the same way.
+- Discriminative power, the last measure of Guidotti: add it once it is implemented (Vitor).
+- Controlled simulation: removed on 2026-11-29. The simulation strategy will be redesigned; describe it here only
+  if a new one is adopted.
 - Seeds, number of test instances, budgets, number of configurations and CPU time: fill in after the final grid.
-- Double-anonymous review: do not name or link the repository here. The code goes in as anonymized supplementary
-  material (GECCO 2027 expects source code). -->
+- Generative AI: under the updated ACM Policy on Authorship, AI used only to help write the text no longer has to be
+  disclosed, but the authors remain responsible for every claim and citation. AI used in the research itself (code,
+  analysis, figures) is reported in the method (Section 3).
+- Anonymity: TELO uses double-blind review. Do not name or link the repository here. The code goes in as an
+  anonymized reproducibility artifact (for example on Zenodo). -->
 
-<!-- Findings: to be rewritten as one paragraph once the final grid with the four QD algorithms has run (Mary's
-review, PR #4). The text below is from the first draft and covers MAP-Elites only.
-
-At the largest budget, the MAP-Elites archive covers 40.9% of the feasible cells of the strategy-by-effort grid,
-against 6.0% for the best baseline, and it has the highest coverage in all 150 (dataset, model, seed) blocks. The
-margin is between 11-fold and 30-fold on German Credit, Adult, HELOC and Give Me Some Credit, and 2.2-fold on
-COMPAS, whose grid has only ten feasible cells because the dataset admits a single actionable group of attributes.
-No method produced a counterfactual that violates the documented constraints, in any of the 700 configurations.
-Validity is comparable. MAP-Elites finds at least one valid counterfactual for 97.7% of instances, Wachter for
-98.5%, DiCE for roughly 94%, and FACE for 85.5%. The nearest counterfactual returned by MAP-Elites is nearer than
-that of DiCE-genetic, Wachter and FACE in 99% of paired instances.
-
-In the simulation, MAP-Elites recovers 0.66 of the planted paths at 10,000 queries against 0.34 for DiCE-genetic,
-in every (model, seed) block, and it is the only method that regularly reaches the distant paths. Shuffling the
-mapping between attribute groups and descriptor axes, which removes the alignment between the descriptor and the
-planted structure, costs 0.07 of that recall. The advantage therefore does not depend entirely on a descriptor
-chosen with knowledge of the answer.
--->
+<!-- Findings: one paragraph once the paired statistics of the final grid are done. The numbers of the first draft
+came from the earlier design (MAP-Elites against DiCE, Wachter and FACE) and no longer apply. They are in the git
+history of paper/02_introduction.md. -->
 
 The rest of the paper is organized as follows. Section 2 reviews the methods for counterfactual generation and the
-gap that QD algorithms address. Section 3 describes the QD algorithms, the behavior descriptor, the baselines, the
-datasets and the evaluation measures. Section 4 presents the results, and Section 5 discusses them together with the
-limitations of the study. Three limitations bear directly on how the results should be read. Coverage counts
-occupied cells and therefore grows with the number of counterfactuals a method returns, which is one for Wachter and
-FACE, at most ten for DiCE and possibly hundreds for a QD archive. For the QD algorithms that use a quality measure,
-that measure is a function of the same distance used to report proximity, which favors them on proximity. Finally,
-all methods receive the same ceiling of model queries but consume very different shares of it, and DiCE and FACE
-also use predictions over the training data that the query counter does not charge.
+gap that QD algorithms address. Section 3 describes the genetic search of DiCE and its two defects, the QD algorithms
+that replace its selection, the behavior descriptor, the controls, the datasets and the evaluation protocol. Section
+4 presents the results, and Section 5 discusses them together with the limitations of the study. Three limitations
+bear directly on how the results should be read. The search as released stops once its best loss is stable, after a
+few hundred queries, while every other variant uses the whole budget, so the budget is a common ceiling rather than
+a common expenditure for that method, and the ablation measures what the stopping rule costs. Coverage of the
+strategy-by-effort grid favors MAP-Elites, which searches on that same grid, and is therefore reported only as a
+secondary measure. Finally, the initialization of DiCE uses predictions over the training data that the query
+counter does not charge, which applies to every variant alike but not to the random search.

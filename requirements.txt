@@ -1,12 +1,17 @@
-numpy
-pandas
-scikit-learn
-scipy
-pyyaml
-pyarrow
-torch
-dice-ml==0.12
-matplotlib
-pytest
-ipykernel
-nbconvert
+# Python 3.12. Exact versions: the cached models (models/) are pickles trained with
+# scikit-learn 1.7.1, and DiCE's search depends on dice-ml, numpy and pandas. Every run
+# manifest records the versions it used (`versions`). CPU-only torch:
+#   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+numpy==2.3.2
+pandas==2.3.2
+scikit-learn==1.7.1
+scipy==1.16.1
+pyyaml==6.0.2
+pyarrow==21.0.0
+torch==2.15.0
+matplotlib==3.10.5
+pytest==8.4.1
+ipykernel==6.30.1
+nbconvert==7.16.6
+threadpoolctl==3.6.0  # limits native thread pools in batch workers
+dice-ml==0.12  # DiCE's genetic search, the base of every dice_* method

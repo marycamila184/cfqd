@@ -1,4 +1,4 @@
-"""Helpers shared by the baseline adapters (DiCE, Wachter, FACE)."""
+"""Helpers: per-instance feasible box (DiCE adapter) and the scaled space (plausibility)."""
 from __future__ import annotations
 
 import numpy as np
@@ -25,6 +25,10 @@ def instance_bounds(x: np.ndarray, spec: DatasetSpec):
     return lo, hi, frozen
 
 
+def empty(spec: DatasetSpec) -> np.ndarray:
+    return np.empty((0, spec.d))
+
+
 def minmax(spec: DatasetSpec):
     low = np.array([f.low for f in spec.features], dtype=float)
     span = np.array([(f.high - f.low) or 1.0 for f in spec.features], dtype=float)
@@ -35,12 +39,8 @@ def nominal_mask(spec: DatasetSpec) -> np.ndarray:
     return np.array([f.ftype == FeatureType.NOMINAL for f in spec.features])
 
 
-def ordinal_mask(spec: DatasetSpec) -> np.ndarray:
-    return np.array([f.ftype == FeatureType.ORDINAL for f in spec.features])
-
-
 def scaled_onehot(X: np.ndarray, spec: DatasetSpec) -> np.ndarray:
-    """CARLA-style space for distances: min-max numeric/ordinal, one-hot nominal."""
+    """CARLA-style space for neighbour searches: min-max numeric/ordinal, one-hot nominal."""
     X = np.atleast_2d(np.asarray(X, dtype=float))
     low, span = minmax(spec)
     nom = nominal_mask(spec)
@@ -49,7 +49,3 @@ def scaled_onehot(X: np.ndarray, spec: DatasetSpec) -> np.ndarray:
         k = int(spec.features[j].n_categories)
         parts.append(np.eye(k)[np.clip(np.rint(X[:, j]).astype(int), 0, k - 1)])
     return np.hstack(parts)
-
-
-def empty(spec: DatasetSpec) -> np.ndarray:
-    return np.empty((0, spec.d))

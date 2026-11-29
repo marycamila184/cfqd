@@ -1,4 +1,4 @@
-"""Baselines (T9/T11) and models (T5) on small synthetic data: interface, budget, constraints."""
+"""Explained models on small synthetic data, and the batch redundancy metric."""
 import sys
 from pathlib import Path
 
@@ -10,8 +10,8 @@ import pytest
 from cfqd import Constraint, CountingModel, DatasetSpec, Feature, FeatureType
 from cfqd import models as M
 from cfqd.experiment import redundancy_batch
-from cfqd.methods import Dice, Face, Wachter
-from cfqd.metrics import constraint_violations, redundancy
+from cfqd.methods import RandomSearch
+from cfqd.metrics import redundancy
 
 
 @pytest.fixture(scope="module")
@@ -61,53 +61,10 @@ def test_torch_model_roundtrip(setup, tmp_path):
     assert np.allclose(M.TorchModel.load(tmp_path / "m.pt").predict_proba(X[:20]), lr.predict_proba(X[:20]))
 
 
-@pytest.mark.parametrize("make", [
-    lambda X, y, spec: Wachter(),
-    lambda X, y, spec: Face(X, n_neighbors=10),
-    lambda X, y, spec: Dice(X, y, spec, total_cfs=4),
-])
-def test_method_respects_constraints_and_budget(setup, make):
-    X, y, spec, enc, lr, rf, x = setup
-    cm = CountingModel(lr)
-    m = make(X, y, spec)
-    res = m.explain(x, cm, spec, desired=1, budget=3000, seed=0)
-    assert res.n_queries <= 3000
-    assert res.cfs.ndim == 2 and res.cfs.shape[1] == spec.d
-    for c in res.cfs:
-        assert constraint_violations(x, c, spec) == 0
-    assert len(res.cfs) > 0 and (cm.predict_uncounted(res.cfs) == 1).any()
-
-
-@pytest.mark.parametrize("budget", [300, 1000, 2000])
-def test_dice_random_works_below_its_fixed_cost(setup, budget):
-    """C9: dice-ml's random mode needs ~2,031 queries with sample_size=1000; with the
-    budget-aware sample size and the anytime fallback it returns valid CFs below that."""
-    X, y, spec, enc, lr, rf, x = setup
-    cm = CountingModel(lr)
-    res = Dice(X, y, spec, method="random", total_cfs=4).explain(x, cm, spec, desired=1,
-                                                                  budget=budget, seed=0)
-    assert res.n_queries <= budget
-    assert 0 < len(res.cfs) <= 4 and (cm.predict_uncounted(res.cfs) == 1).all()
-    for c in res.cfs:
-        assert constraint_violations(x, c, spec) == 0
-
-
-def test_wachter_refuses_rf(setup):
-    X, y, spec, enc, lr, rf, x = setup
-    with pytest.raises(TypeError):
-        Wachter().explain(x, CountingModel(rf), spec, desired=1, budget=100)
-
-
-def test_wachter_counts_gradient_queries(setup):
-    X, y, spec, enc, lr, rf, x = setup
-    cm = CountingModel(lr)
-    res = Wachter(lr=1e-6, lambda_step=0.0).explain(x, cm, spec, desired=1, budget=50)
-    assert res.n_queries == 50 and len(res.cfs) == 1   # budget hit, last iterate returned
-
-
 def test_redundancy_batch_matches_reference(setup):
     X, y, spec, enc, lr, rf, x = setup
     cm = CountingModel(lr)
-    res = Face(X, n_neighbors=10, n_cfs=3).explain(x, cm, spec, desired=1, budget=500)
+    res = RandomSearch().explain(x, cm, spec, desired=1, budget=500, seed=0)
+    assert len(res.cfs) > 0
     ref = [redundancy(cm, x, c, 1) for c in res.cfs]
     assert list(redundancy_batch(cm, x, res.cfs, 1)) == ref

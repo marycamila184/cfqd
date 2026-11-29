@@ -1,12 +1,10 @@
-"""Behavior descriptor (plan, section 5.3).
+"""Behavior descriptor: the strategy x effort grid of MAP-Elites, and the continuous
+behavior vector of the novelty-search variants.
 
-Strategy axis: for each actionable group, one of three states
+Strategy axis: for each actionable group (YAML ``groups``), one of three states
     0 = no change, 1 = increased, 2 = decreased  -> 3^g combinations.
-Effort axis: normalized magnitude of the change (Guidotti distance),
-discretized into bins.
-
 A change only in a NOMINAL feature (no direction) is recorded as "increased" (1).
-OPEN DECISION: keep it this way, add a 4th "changed" state, or handle it separately.
+Effort axis: the Guidotti distance to x, discretized by ``effort_edges``.
 """
 from __future__ import annotations
 
@@ -25,26 +23,33 @@ class Descriptor:
         self.spec = spec
         self.groups = spec.groups
         self.g = len(self.groups)
-        # Effort bins: tune during calibration (risk: "uninformative descriptors").
         self.effort_edges = np.array(effort_edges or [0.1, 0.25, 0.5, 1.0])
         self.n_effort = len(self.effort_edges) + 1
         self._feasible = self._feasible_states()
 
     # ---------------------------------------------------------------- states
-    def strategy(self, x_orig: np.ndarray, x_cf: np.ndarray) -> tuple[int, ...]:
-        states = []
+    def _group_change(self, x_orig: np.ndarray, x_cf: np.ndarray):
+        """Per group: (net range-normalized change of its numeric/ordinal features,
+        number of its features that changed, number of its features)."""
+        out = []
         for gname in self.groups:
             idx = self.spec.group_indices(gname)
-            net, changed = 0.0, False
+            net, n_changed = 0.0, 0
             for j in idx:
                 f = self.spec.features[j]
                 delta = x_cf[j] - x_orig[j]
                 if abs(delta) < 1e-9:
                     continue
-                changed = True
+                n_changed += 1
                 if f.ftype.value != "nominal":
                     net += delta / ((f.high - f.low) or 1.0)
-            if not changed:
+            out.append((net, n_changed, len(idx)))
+        return out
+
+    def strategy(self, x_orig: np.ndarray, x_cf: np.ndarray) -> tuple[int, ...]:
+        states = []
+        for net, n_changed, _ in self._group_change(x_orig, x_cf):
+            if not n_changed:
                 states.append(NO_CHANGE)
             elif net < 0:
                 states.append(DOWN)
@@ -60,11 +65,20 @@ class Descriptor:
         return self.strategy(x_orig, x_cf), self.effort_bin(x_orig, x_cf)
 
     def vector(self, x_orig: np.ndarray, x_cf: np.ndarray) -> np.ndarray:
-        """Continuous version for NS/surprise: one-hot state per group + effort."""
-        s = np.array(self.strategy(x_orig, x_cf), dtype=float)
-        onehot = np.zeros((self.g, 3))
-        onehot[np.arange(self.g), s.astype(int)] = 1.0
-        return np.concatenate([onehot.ravel(), [guidotti_distance(x_orig, x_cf, self.spec)]])
+        """Continuous behavior for the novelty-search replacements, which do NOT see the grid.
+
+        Per group, the signed net change (the quantity whose sign gives the strategy
+        state) and the fraction of the group's features that changed (so a change
+        only in a nominal feature is visible); then tanh(effort).
+        The effort is BOUNDED on purpose: with an unbounded effort dimension novelty
+        keeps rewarding ever larger changes and the search drifts away from x (a pilot
+        on 2026-11-28 raised NS coverage 0.19 -> 0.22 and cut implausibility by a third).
+        Length 2g + 1; all zeros for x_cf == x_orig.
+        """
+        stats = self._group_change(x_orig, x_cf)
+        net = [s[0] for s in stats]
+        frac = [s[1] / s[2] if s[2] else 0.0 for s in stats]
+        return np.array(net + frac + [np.tanh(guidotti_distance(x_orig, x_cf, self.spec))])
 
     # -------------------------------------------------------- feasible cells
     def _feasible_states(self) -> list[set[int]]:
