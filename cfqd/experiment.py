@@ -320,7 +320,7 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
         method_params=exp["methods"][key.method], effort_edges=list(desc.effort_edges),
         code=code_version(),
         dataset_md5=ds.meta.get("source", {}).get("md5"),
-        generator_hash=ds.meta.get("generator_hash"), seconds=round(time.perf_counter() - t0, 2),
+        seconds=round(time.perf_counter() - t0, 2),
         python=platform.python_version(), torch=torch.__version__,
         finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )

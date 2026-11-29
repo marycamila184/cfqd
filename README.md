@@ -19,13 +19,15 @@ all, is the sanity floor.
 
 ## Methods
 
-Phase 1 (the course project): DiCE only. Phase 2 (for a paper): MOC as a second base method,
-decided after phase 1.
+Phase 1 (the course project: presentation on 2026-12-03, full method on 2026-12-05): DiCE only.
+Phase 2 (for a paper): MOC as a second base method, decided after phase 1.
 
 | Name | Selection | What it tests |
 | --- | --- | --- |
 | `dice_genetic` | DiCE's GA exactly as in `dice-ml` 0.12 | the DiCE people use (reference) |
 | `dice_genetic_fixed` | the same GA with its two bugs fixed | **the main comparison** |
+| `dice_genetic_full` | DiCE's GA with its bugs, without the early stop | ablation: the bugs alone |
+| `dice_genetic_fixed_early` | the fixed GA with DiCE's early stop (the faithful corrected DiCE) | ablation: the early stop alone |
 | `dice_archive` | `dice_genetic_fixed` + returns every valid candidate it evaluated | does QD win only by keeping its history? |
 | `dice_noselect` | no selection: parents drawn uniformly from the current population; returns every valid candidate | the selection floor: does any selection help? |
 | `dice_map_elites` | MAP-Elites on the strategy × effort grid, quality = −DiCE loss | QD |
@@ -53,6 +55,18 @@ parents, and what is kept and returned, changes. `total_CFs` = 10, the k of the 
 **Equal effort.** `dice-ml`'s GA stops once its best loss is stable for 5 generations, after a few
 hundred queries out of 10,000 (German 548, Adult 446, GMC 378 on one instance). Every other variant,
 the fixed GA included, searches until the budget or `dice-ml`'s limit of 500 generations.
+
+**2×2 ablation.** The fixed GA differs from DiCE's in two things, the bugs and the early stop, and the
+ablation separates them:
+
+| | early stop (as `dice-ml`) | no early stop (equal effort) |
+| --- | --- | --- |
+| with the bugs | `dice_genetic` | `dice_genetic_full` |
+| fixed | `dice_genetic_fixed_early` | `dice_genetic_fixed` |
+
+A test checks that `dice_genetic_full` with the early stop switched on reproduces `dice_genetic`
+exactly. Without the early stop, the buggy GA runs its 500 generations but spends only about 300
+queries: its population stalls, and repeated rows are free because each distinct row is charged once.
 
 **Adapter rules shared by every variant:** each distinct row is charged once per explanation (DiCE
 re-predicts its elites every generation); the KD-tree's predictions of the training set are free (the
@@ -114,8 +128,9 @@ favors it), LOF and yNN.
 
 (`*` = the three rules.)
 
-**Statistics (planned):** paired comparisons of each QD variant against its own GA, Holm-corrected,
-over (dataset, model) blocks with seeds averaged; Friedman across all methods as a summary.
+**Statistics (planned):** paired comparisons of each QD variant against `dice_genetic_fixed` and
+against `dice_noselect`, Holm-corrected, over (dataset, model) blocks with seeds averaged; Friedman
+across all methods as a summary.
 
 ## Data
 
@@ -132,6 +147,19 @@ regression, random forest and a small MLP, all with balanced class weights. GMC 
 `MonthlyIncome` ≤ 1 (1.9%): there `DebtRatio` = debt / income is the absolute debt, which stretched its
 range to 1,782; after the drop the range is 0-3.2.
 
+## Status
+
+| Run | Code | State |
+| --- | --- | --- |
+| Main: 5 datasets × 3 models × 10 seeds × 10 methods = 1,500 configurations | `e9a2b78` | complete, no failures; `results/main/` |
+| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`) | `d9a97b7` | implemented and tested, not run yet (the first attempt was stopped) |
+
+Preliminary reading of the main run at 10,000 queries, before the paired statistics: QD selection
+raises diversity, but on the real datasets it also moves farther from x and raises DiCE's loss;
+MAP-Elites is the best balance (rule C: diversity 0.54 against 0.24 for `dice_genetic_fixed`, loss
+0.046 against 0.040). The fixed GA converges on a single point: the bugs of the
+original worked as an accidental source of diversity.
+
 ## Layout
 
 ```text
@@ -144,6 +172,8 @@ cfqd/
 configs/        datasets; experiments/ main, smoke
 scripts/        run_batch.py
 tests/          pytest suite
+notebooks/      dataset and model checks (T5, T6)
+paper/          the paper draft (ACM sigconf; its own README)
 ```
 
 ## How to run
@@ -171,9 +201,12 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
 - **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
   selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
+  The 2×2 ablation was added on 2026-11-29, after the same look.
 - **The simulations were removed** (2026-11-29): the focus for now is DiCE with QD against the
   methods without QD on the real datasets, and the simulation strategy will be redesigned. The
   routes and bimodal simulations are in the git history up to commit `d9a97b7`.
+- **Post-hoc sparsity is off** for every method (`dice-ml`'s default is 0.1). GA against QD stays fair,
+  but DiCE against random search does not: see the open issues.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
@@ -182,13 +215,20 @@ history up to commit `d9b73ba`.
 
 ## Open issues
 
-- [ ] Phase 2: MOC as a second base method (Python port or R).
-- [ ] Discriminative power; the distance × diversity plot; statistics script.
+- [ ] Run the 2×2 ablation on the real datasets.
+- [ ] Decide on post-hoc sparsity: apply `dice-ml`'s step to the final 10 of every method and report
+  before and after (possible offline, from the saved counterfactuals).
+- [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
+  and at every budget.
+- [ ] Pin the environment: `requirements.txt` pins only `dice-ml`, run manifests record Python and
+  torch but not scikit-learn, and the cached models warn when loaded with a newer scikit-learn.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
-- [ ] The paper draft (`paper/`) still states the old research questions.
-- [ ] `notebooks/01`, `02` (dataset and model checks) hold outputs from before class weights and the
-  GMC cleaning; re-run them.
+- [ ] The paper draft (`paper/`) compares the QD algorithms with DiCE, Wachter and FACE, the earlier
+  design, not the replacement of DiCE's selection.
+- [ ] `notebooks/01`, `02` hold outputs from before class weights and the GMC cleaning (the cells that
+  listed the simulations were cleared); re-run them.
+- [ ] Phase 2: MOC as a second base method (Python port or R).
 
 ## Division of work
 

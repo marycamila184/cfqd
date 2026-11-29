@@ -465,8 +465,7 @@ def _update_manifest(name: str, meta: dict) -> None:
     lines.append(dict(dataset=name, kind=src.get("kind"), id=src.get("id"),
                       version=src.get("version"), md5=src.get("md5"), url=src.get("url"),
                       n_rows=meta["n_rows"], n_features=meta["n_features"],
-                      favorable_rate=meta["favorable_rate"], built_at=meta["built_at"],
-                      generator_hash=meta.get("generator_hash")))
+                      favorable_rate=meta["favorable_rate"], built_at=meta["built_at"]))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(r, default=str) for r in lines) + "\n", encoding="utf-8")
 
