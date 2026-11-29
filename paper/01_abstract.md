@@ -32,9 +32,7 @@ DiCE (genetic and random variants), Wachter's gradient method and FACE, over fiv
 model families, ten seeds and five model-query budgets, for 700 configurations in total. At the largest budget the
 MAP-Elites archive occupies 40.9% of the feasible cells of the strategy-by-effort grid against 6.0% for the best
 baseline, and this ordering holds in every one of the 150 (dataset, model, seed) blocks without exception. No method
-violated the documented mutability constraints, and validity is comparable across methods. In a controlled
-simulation whose recourse paths are known by construction, MAP-Elites recovers 0.66 of the planted paths against
-0.34 for the strongest baseline, and is the only method that regularly reaches the distant ones.
+violated the documented mutability constraints, and validity is comparable across methods.
 
 We argue that these results should not yet be read as a settled comparison between search paradigms, and we report
 why. Coverage is bounded by the number of counterfactuals a method returns, which ranges from one to 85 across the

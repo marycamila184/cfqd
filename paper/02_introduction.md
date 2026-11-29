@@ -70,9 +70,7 @@ and random variants, the gradient method of Wachter et al., and FACE. The evalua
 datasets (German Credit, Adult, HELOC, Give Me Some Credit and COMPAS), three model families (logistic regression,
 random forest and a shallow neural network), ten seeds, twenty test instances per configuration drawn from the rows
 each model itself predicts unfavourably, and five query budgets from 500 to 10,000, for 700 configurations and 36.5
-hours of recorded CPU time. A separate controlled simulation plants a known set of recourse paths, one near the
-instance and the others far from it, so that the fraction of true paths each method recovers can be measured
-against ground truth rather than against another method.
+hours of recorded CPU time.
 
 ### 1.5 Findings
 
@@ -85,12 +83,6 @@ Validity is comparable: MAP-Elites finds at least one valid counterfactual for 9
 98.5%, DiCE for roughly 94%, and FACE for 85.5%. The nearest counterfactual returned by MAP-Elites is nearer than
 that of DiCE-genetic, Wachter and FACE in 99% of paired instances.
 
-In the simulation, MAP-Elites recovers 0.66 of the planted paths at 10,000 queries against 0.34 for DiCE-genetic,
-in every (model, seed) block, and it is the only method that regularly reaches the distant paths. Shuffling the
-mapping between attribute groups and descriptor axes, which removes the alignment between the descriptor and the
-planted structure, costs 0.07 of that recall; the advantage therefore does not depend entirely on a descriptor
-chosen with knowledge of the answer.
-
 ### 1.6 Contributions
 
 1. A formulation of counterfactual generation as a quality-diversity problem, with a two-axis behaviour descriptor
@@ -102,9 +94,7 @@ chosen with knowledge of the answer.
 3. An empirical study of MAP-Elites as a counterfactual generator over 700 configurations, reporting coverage,
    validity, proximity, sparsity, redundancy, constraint violations and cost, as curves over five query budgets
    rather than at a single operating point.
-4. A controlled simulation with known recourse paths, which allows recall of true paths to be measured directly,
-   together with the fraction of valid counterfactuals that flip the model without lying on any planted path.
-5. An explicit account of the asymmetries that a comparison of this kind carries, and of what a fair comparison
+4. An explicit account of the asymmetries that a comparison of this kind carries, and of what a fair comparison
    between quality diversity and optimisation would still require.
 
 ### 1.7 Scope, and what this paper does not claim
@@ -133,9 +123,8 @@ that the counter does not charge. The budget is a common ceiling, not a common e
 
 **Plausibility is not measured.** The hypothesis concerns diversity obtained without loss of validity, proximity or
 plausibility, and the first three of those are measured here while the fourth is not. There is also evidence
-against it that we report rather than omit: 42% of the valid counterfactuals MAP-Elites returns in the simulation
-flip the model without satisfying any planted path, and mutation produces fractional values in attributes that are
-integer by nature.
+against it that we report rather than omit: mutation produces fractional values in attributes that are integer by
+nature.
 
 **One QD algorithm, not a family.** Novelty search, novelty search with local competition and surprise search are
 part of the formulation but are not implemented in this version, and neither is MOC, which, because it returns a

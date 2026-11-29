@@ -171,10 +171,9 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
 - **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
   selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
-- **The simulations are out of this branch** (2026-11-29): the focus for now is DiCE with QD
-  against the methods without QD on the real datasets. The routes and bimodal simulations, their
-  configs, tests and metrics are kept in the branch `simulacao` (commit `d9a97b7`), under review by
-  Vitor.
+- **The simulations were removed** (2026-11-29): the focus for now is DiCE with QD against the
+  methods without QD on the real datasets, and the simulation strategy will be redesigned. The
+  routes and bimodal simulations are in the git history up to commit `d9a97b7`.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
@@ -197,5 +196,5 @@ history up to commit `d9b73ba`.
 | --- | --- |
 | Mary | methods (`methods/`), descriptor, archive, evaluation |
 | Marcelo | datasets, models, batch runner |
-| Vitor | metrics, statistics, review of the simulations (branch `simulacao`) |
+| Vitor | metrics, statistics |
 | Israel | analysis, literature review, writing |
