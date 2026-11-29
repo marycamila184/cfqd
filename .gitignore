@@ -10,11 +10,12 @@ data/raw/
 data/processed/
 # data/manifest.jsonl IS versioned: it pins id, version and md5 of every dataset
 
-# Results: everything can be regenerated. Versioned: the per-instance summaries and the
-# manifest of the main run. Not versioned: runs/ (one row
-# per counterfactual), logs and the smoke/demo runs.
+# Results: everything can be regenerated. Versioned: the manifest of the main run and its
+# aggregated tables (scripts/aggregate_results.py, ~12 MB). Not versioned: summary/ (one row
+# per instance x budget, 185 MB), runs/ (one row per counterfactual, 8.8 GB), logs and the
+# smoke runs; the full summaries and runs of the final grid go to the reproducibility artifact.
 results/*
 !results/main/
 results/main/*
-!results/main/summary/
 !results/main/manifest.jsonl
+!results/main/aggregate/

@@ -167,10 +167,10 @@ cfqd/
 ├── schema.py  datasets.py  models.py  model.py   data, explained models, query counter
 ├── operators.py  descriptor.py  archive.py        constraint repair, strategy × effort grid, archive
 ├── metrics.py  evaluation.py                      distances, plausibility, k-matched selection
-├── experiment.py                                  batch runner and per-instance summary
+├── experiment.py  aggregate.py                    batch runner, per-instance summary, aggregated tables
 └── methods/  dice.py  random_search.py  selection.py   DiCE and its QD variants; random search; selection helpers
 configs/        datasets; experiments/ main, smoke
-scripts/        run_batch.py
+scripts/        run_batch.py, aggregate_results.py
 tests/          pytest suite
 notebooks/      dataset and model checks (T5, T6)
 paper/          the paper draft (ACM sigconf; its own README)
@@ -188,7 +188,10 @@ python scripts/run_batch.py --config configs/experiments/main.yaml --jobs 22    
 
 Results go to `results/<experiment>/`: `summary/` (one row per instance × budget), `runs/` (one row
 per counterfactual) and one manifest per configuration (code version, data md5, parameters, library
-versions). Each
+versions). `python scripts/aggregate_results.py results/main` writes `aggregate/by_seed.csv` (mean over
+the instances, per dataset × model × method × seed × budget, the input of the paired statistics) and
+`aggregate/table.csv` (mean and standard deviation over seeds, one row per metric, rule and k). Only the
+manifest and `aggregate/` are versioned; a single counterfactual counts as diversity 0 there. Each
 configuration runs single-threaded (`threadpool_limits(1)`); parallelism is across configurations.
 
 ## Decisions
