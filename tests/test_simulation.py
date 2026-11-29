@@ -96,3 +96,15 @@ def test_single_route_recall_ignores_counterfactuals_that_hit_several_routes():
     s = gt.summary(x, np.array([dense, near]))
     assert s["route_recall_single"] == 0.5
     assert gt.summary(x, np.empty((0, 4)))["route_recall_single"] == 0.0
+
+
+def test_true_validity_is_the_share_of_counterfactuals_on_a_true_route():
+    """Valid for the MODEL is not valid for the data: a counterfactual the model accepts by
+    mistake lies on no true route. true_validity = share on at least one true route."""
+    gt = S.GroundTruth(routes=[[0, 1], [2, 3]], signs=[1, 1], thresholds=[1.0, 3.0])
+    x = np.zeros(4)
+    on = np.array([1.5, 1.5, 0, 0])
+    off = np.array([0.5, 0.5, 0, 0])                    # the model may accept it; the data do not
+    s = gt.summary(x, np.array([on, off, off, off]))
+    assert s["true_validity"] == 0.25
+    assert np.isnan(gt.summary(x, np.empty((0, 4)))["true_validity"])

@@ -36,7 +36,8 @@ from . import datasets as D
 from . import models as M
 from .archive import GridArchive
 from .descriptor import Descriptor
-from .evaluation import Plausibility, count_diversity, select_k, shuffled_descriptors
+from .evaluation import (DiceLoss, Plausibility, count_diversity, select_k, select_lowest,
+                         select_nearest, shuffled_descriptors)
 from .metrics import constraint_violations, guidotti_distance, l0, mean_pairwise_distance
 from .model import CountingModel
 from .results import to_frame
@@ -64,7 +65,8 @@ def _random(p, ds, exp):
 
 REGISTRY = {
     **{f"dice_{s}": _dice(s) for s in
-       ("genetic", "genetic_fixed", "archive", "map_elites", "ns", "nslc", "surprise", "novelty_surprise")},
+       ("genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc", "surprise",
+        "novelty_surprise")},
     "random": _random,
 }
 
@@ -172,18 +174,33 @@ K_MATCHED = (1, 5, 10)
 TRUTH_CONSTANTS = ("n_routes", "n_modes", "optimum_is_narrow")
 
 
-def truth_at_k(truth, x, V, spec, ks=K_MATCHED) -> dict:
-    """Simulation metrics on the same k-subset as the other set metrics (select_k).
-    Without it, a method that returns ~250 counterfactuals gets route/mode credit
-    that a method returning 15 cannot, for the size of its set alone."""
+def selection_rules(V, x, spec, k, loss=None) -> dict:
+    """The rules that pick the same k counterfactuals from every method, by column suffix:
+      ""       A: the closest to x, then farthest-point (spread out)
+      "_near"  B: the k closest to x
+      "_loss"  C: the k of lowest DiCE loss (DiCE's own criterion; needs ``loss``)
+    A favors methods with large returned sets on diversity, B and C on proximity; a claim is
+    made only if it holds under every rule."""
+    rules = {"": select_k(V, x, spec, k), "_near": select_nearest(V, x, spec, k)}
+    if loss is not None:
+        rules["_loss"] = select_lowest(loss, k)
+    return rules
+
+
+def truth_at_k(truth, x, V, spec, ks=K_MATCHED, loss=None) -> dict:
+    """Simulation metrics on the same k-subsets as the other set metrics. Without them, a
+    method that returns ~250 counterfactuals gets route/mode credit that a method returning
+    10 cannot, for the size of its set alone."""
     out = {}
     for k in ks:
-        s = truth.summary(x, V[select_k(V, x, spec, k)])
-        out.update({f"{m}_at_{k}": v for m, v in s.items() if m not in TRUTH_CONSTANTS})
+        for rule, idx in selection_rules(V, x, spec, k, loss).items():
+            s = truth.summary(x, V[idx])
+            out.update({f"{m}_at_{k}{rule}": v for m, v in s.items() if m not in TRUTH_CONSTANTS})
     return out
 
 
-def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=None) -> dict:
+def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=None,
+              dice_loss=None) -> dict:
     cfs = np.asarray(res.cfs, dtype=float)
     if cfs.size == 0:
         cfs = np.empty((0, spec.d))
@@ -192,6 +209,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=Non
     arch = GridArchive(desc, x)
     arch.add_many(V)
     dists = np.array([guidotti_distance(x, c, spec) for c in V])
+    loss = dice_loss(x, V) if (dice_loss is not None and len(V)) else (np.zeros(0) if dice_loss else None)
     row = dict(
         n_cfs=len(cfs), n_valid=int(valid.sum()),
         validity=float(valid.mean()) if len(cfs) else np.nan,
@@ -204,29 +222,34 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=Non
         violations=int(sum(constraint_violations(x, c, spec) for c in cfs)),
         diversity=mean_pairwise_distance(V, spec) if len(V) > 1 else np.nan,
         redundancy_mean=float(redundancy_batch(cm, x, V, desired).mean()) if len(V) else np.nan,
+        dice_loss_mean=float(loss.mean()) if loss is not None and len(loss) else np.nan,
+        dice_loss_min=float(loss.min()) if loss is not None and len(loss) else np.nan,
         n_queries=int(res.n_queries), seconds=float(res.seconds),
         anytime_fallback=bool(res.extra.get("anytime_fallback", False)),
     )
-    # Set-level metrics at the SAME k for every method (DiCE returns its elites, MAP-Elites one
-    # per filled cell, random search every valid candidate), chosen by one grid-blind rule
-    # (evaluation.select_k); a normalized QD-score; plausibility.
+    # Set-level metrics at the SAME k for every method (DiCE returns its 10 elites, MAP-Elites one
+    # per filled cell, the archive control and random search every valid candidate), picked by
+    # each of the selection rules; a normalized QD-score; plausibility.
     nf = desc.n_feasible_cells
     row["qd_score_norm"] = row["qd_score"] / nf if nf else np.nan
     pc = plaus.per_cf(V) if (plaus is not None and len(V)) else None
     for k in K_MATCHED:
-        idx = select_k(V, x, spec, k)
-        Vk = V[idx]
-        ak = GridArchive(desc, x)
-        ak.add_many(Vk)
-        row[f"coverage_at_{k}"] = ak.coverage() if nf else np.nan
-        row[f"n_cells_at_{k}"] = len(ak)
-        row[f"n_strategies_at_{k}"] = ak.n_strategies()
-        row[f"dist_mean_at_{k}"] = float(dists[idx].mean()) if len(idx) else np.nan
-        row[f"l0_mean_at_{k}"] = float(np.mean([l0(x, c) for c in Vk])) if len(idx) else np.nan
-        row[f"diversity_at_{k}"] = mean_pairwise_distance(Vk, spec) if len(idx) > 1 else np.nan
-        row[f"count_diversity_at_{k}"] = count_diversity(Vk)
-        row[f"implausibility_mean_at_{k}"] = float(pc["implausibility"][idx].mean()) if pc else np.nan
-        row[f"lof_outlier_frac_at_{k}"] = float(pc["lof_outlier"][idx].mean()) if pc else np.nan
+        for rule, idx in selection_rules(V, x, spec, k, loss).items():
+            sfx = f"_at_{k}{rule}"
+            Vk = V[idx]
+            ak = GridArchive(desc, x)
+            ak.add_many(Vk)
+            row[f"coverage{sfx}"] = ak.coverage() if nf else np.nan
+            row[f"n_cells{sfx}"] = len(ak)
+            row[f"n_strategies{sfx}"] = ak.n_strategies()
+            row[f"dist_mean{sfx}"] = float(dists[idx].mean()) if len(idx) else np.nan
+            row[f"l0_mean{sfx}"] = float(np.mean([l0(x, c) for c in Vk])) if len(idx) else np.nan
+            row[f"diversity{sfx}"] = mean_pairwise_distance(Vk, spec) if len(idx) > 1 else np.nan
+            row[f"count_diversity{sfx}"] = count_diversity(Vk)
+            row[f"implausibility_mean{sfx}"] = float(pc["implausibility"][idx].mean()) if pc else np.nan
+            row[f"lof_outlier_frac{sfx}"] = float(pc["lof_outlier"][idx].mean()) if pc else np.nan
+            row[f"dice_loss_mean{sfx}"] = (float(loss[idx].mean()) if loss is not None and len(idx)
+                                           else np.nan)
     # Coverage with the YAML groups reassigned at random: the grouping is a subjective choice.
     covs = []
     for d in shuffled_descriptors(spec, n=5, seed=0, effort_edges=list(desc.effort_edges)):
@@ -238,7 +261,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, truth=None, plaus=Non
         row.update(plaus.summary(V))
     if truth is not None:
         row.update(truth.summary(x, V))
-        row.update(truth_at_k(truth, x, V, spec))
+        row.update(truth_at_k(truth, x, V, spec, loss=loss))
     return row
 
 
@@ -285,6 +308,7 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     plaus = (Plausibility(ds.X_train, ds.y_train, cm, ds.spec, ds.desired, seed=key.seed)
              if exp.get("plausibility", True) else None)
     positions = select_instances(ds, cm, exp["n_instances"], key.seed)
+    dice_loss = DiceLoss(ds.X_train, ds.spec)   # rule C, the same for every method
     cf_frames, rows = [], []
     for pos in positions:
         row_id = int(ds.idx_test[pos])
@@ -298,7 +322,7 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
                                           seed=key.seed, instance_id=row_id, budget=int(b)))
             r = dict(dataset=key.dataset, model=key.model, method=key.method, seed=key.seed,
                      instance_id=row_id, budget=int(b))
-            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, truth, plaus))
+            r.update(summarize(x, res, cm, ds.spec, ds.desired, desc, truth, plaus, dice_loss))
             rows.append(r)
         if verbose:
             print(f"  {key.stem} instance {row_id} done", flush=True)

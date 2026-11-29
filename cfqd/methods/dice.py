@@ -13,6 +13,9 @@ parents, and what is kept and returned, changes:
                         np.unique had re-sorted lexicographically, not from the fitter half
   archive           genetic_fixed + memory: returns every valid candidate it evaluated
                     (the control for "QD wins only because it keeps its history")
+  noselect          no selection at all: parents drawn uniformly from the current population,
+                    whatever their loss or novelty; returns every valid candidate, like
+                    archive (the floor: what DiCE's initialization and crossover give alone)
   map_elites        MAP-Elites on the strategy x effort grid; quality = -DiCE loss
   ns                novelty search on the continuous behavior vector
   nslc              novelty + local competition (on -DiCE loss), NSGA-II ranking
@@ -55,8 +58,8 @@ from .selection import (_pairwise, kmeans, local_competition, minmax_scale, nove
 
 os.environ.setdefault("TQDM_DISABLE", "1")  # dice-ml wraps every call in a tqdm bar
 OUTCOME = "__favorable__"
-SELECTIONS = ("genetic", "genetic_fixed", "archive", "map_elites", "ns", "nslc", "surprise",
-              "novelty_surprise")
+SELECTIONS = ("genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc",
+              "surprise", "novelty_surprise")
 GA_SELECTIONS = ("genetic_fixed", "archive")
 NOVELTY_SELECTIONS = ("ns", "nslc", "surprise", "novelty_surprise")
 
@@ -510,6 +513,10 @@ class Dice(CounterfactualMethod):
         dec = self._decode(exp, enc)
         fit = -loss[valid]
         x = self._x
+        if self.selection == "noselect":
+            for c in dec:
+                self._seen.setdefault(c.tobytes(), (c, found))
+            return ranked                     # every member, valid or not, whatever its loss
         if self.selection == "map_elites":
             # a valid counterfactual that changes only ungrouped features has the all-zero
             # strategy: it gets cells of its own here (DiCE's GA keeps such counterfactuals too),
@@ -568,7 +575,7 @@ class Dice(CounterfactualMethod):
             top = self._ranked[: self.total_cfs][self._ranked_valid[: self.total_cfs]]
             cfs = self._decode(self._exp, top)
             return CFResult(self.name, cfs, 0, 0.0, found_at=[n] * len(cfs))
-        if self.selection == "archive":
+        if self.selection in ("archive", "noselect"):
             rows = list(self._seen.values())
             cfs = np.array([c for c, _ in rows]).reshape(-1, spec.d)
             return CFResult(self.name, cfs, 0, 0.0, found_at=[q for _, q in rows])

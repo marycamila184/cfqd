@@ -1,5 +1,6 @@
-"""Evaluation shared by every method: plausibility, yNN, the k-matched subset
-(select_k), DiCE's count diversity and reshuffled descriptors.
+"""Evaluation shared by every method: plausibility, yNN, the three rules that pick the same
+k counterfactuals from every method (select_k, select_nearest, select_lowest by DiceLoss),
+DiCE's count diversity and reshuffled descriptors.
 
 Plausibility, measured on the VALID counterfactuals only:
   implausibility  Guidotti distance to the closest training point of the desired
@@ -85,6 +86,59 @@ def select_k(V: np.ndarray, x: np.ndarray, spec: DatasetSpec, k: int) -> np.ndar
         chosen.append(nxt)
         gap = np.minimum(gap, guidotti_to_set(V[nxt], V, spec))
     return np.array(chosen, dtype=int)
+
+
+def select_nearest(V: np.ndarray, x: np.ndarray, spec: DatasetSpec, k: int) -> np.ndarray:
+    """Rule B: the k counterfactuals closest to x (Guidotti distance)."""
+    if len(V) == 0:
+        return np.zeros(0, dtype=int)
+    return np.argsort(guidotti_to_set(x, V, spec), kind="stable")[:k]
+
+
+def select_lowest(loss: np.ndarray, k: int) -> np.ndarray:
+    """Rule C: the k counterfactuals of lowest DiCE loss (DiCE's own criterion)."""
+    return np.argsort(np.asarray(loss), kind="stable")[:k]
+
+
+class DiceLoss:
+    """DiCE's loss (dice-ml 0.12, genetic, defaults) for VALID counterfactuals, computed without
+    dice-ml so that rule C applies to every method: 0.2 proximity + 0.2 sparsity (the hinge
+    y-loss is 0 for a valid counterfactual).
+
+      proximity  sum_j w_j |c_j - x_j| / sum_j w_j over numeric features, values min-max scaled
+                 on the training data, w_j = round(1 / MAD_j, 2) (MAD <= 0 -> 1), as dice-ml's
+                 "inverse_mad" weights
+      sparsity   share of all features that changed
+    tests/test_dice.py checks both parts against dice-ml's own functions.
+    """
+
+    def __init__(self, X_train: np.ndarray, spec: DatasetSpec, proximity_weight: float = 0.2,
+                 sparsity_weight: float = 0.2):
+        X = np.asarray(X_train, dtype=float)
+        self.spec = spec
+        self.num = np.array([not f.is_categorical for f in spec.features])
+        Xn = X[:, self.num]
+        self.lo, hi = Xn.min(axis=0), Xn.max(axis=0)
+        self.span = np.where(hi > self.lo, hi - self.lo, np.inf)      # constant feature -> 0
+        mad = np.median(np.abs(Xn - np.median(Xn, axis=0)), axis=0)
+        mad = np.where(mad <= 0, 1.0, mad)
+        self.w = np.round(1.0 / mad, 2)
+        self.pw, self.sw = proximity_weight, sparsity_weight
+
+    def proximity(self, x: np.ndarray, C: np.ndarray) -> np.ndarray:
+        C = np.atleast_2d(np.asarray(C, dtype=float))
+        diff = np.abs(C[:, self.num] - x[self.num]) / self.span
+        tot = self.w.sum()
+        return (diff * self.w).sum(axis=1) / tot if tot > 0 else np.zeros(len(C))
+
+    def sparsity(self, x: np.ndarray, C: np.ndarray) -> np.ndarray:
+        C = np.atleast_2d(np.asarray(C, dtype=float))
+        return np.count_nonzero(C - x, axis=1) / self.spec.d
+
+    def __call__(self, x: np.ndarray, C: np.ndarray) -> np.ndarray:
+        if len(np.atleast_2d(C)) == 0 or np.size(C) == 0:
+            return np.zeros(0)
+        return self.pw * self.proximity(x, C) + self.sw * self.sparsity(x, C)
 
 
 def count_diversity(V: np.ndarray, tol: float = 1e-9) -> float:

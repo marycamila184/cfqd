@@ -10,6 +10,7 @@ import pytest
 
 from cfqd import Constraint, CountingModel, DatasetSpec, Descriptor, Feature, FeatureType
 from cfqd import models as M
+from cfqd.metrics import guidotti_distance
 from cfqd.evaluation import Plausibility, count_diversity, select_k, shuffled_descriptors
 from cfqd.experiment import K_MATCHED, summarize
 from cfqd.methods import RandomSearch
@@ -124,3 +125,25 @@ def test_summary_reports_set_metrics_at_k_and_plausibility(setup):
     for col in ("implausibility_mean", "lof_mean", "lof_outlier_frac", "ynn_mean"):
         assert np.isfinite(row[col])
     assert "domain_violations" not in row
+
+
+def test_summary_reports_the_three_selection_rules(setup):
+    """A: closest then farthest-point (_at_k); B: the k nearest (_at_k_near); C: the k of lowest
+    DiCE loss (_at_k_loss), DiCE's own criterion."""
+    from cfqd.evaluation import DiceLoss
+    X, y, spec, lr, x = setup
+    cm = CountingModel(lr)
+    res = RandomSearch().explain(x, cm, spec, desired=1, budget=1500, seed=0)
+    assert len(res.cfs) > 30
+    dl = DiceLoss(X, spec)
+    row = summarize(x, res, cm, spec, 1, Descriptor(spec), dice_loss=dl)
+    V = res.cfs[cm.predict_uncounted(res.cfs) == 1]
+    d = np.array([guidotti_distance(x, c, spec) for c in V])
+    assert row["dist_mean_at_10_near"] == pytest.approx(np.sort(d)[:10].mean())
+    assert row["dist_mean_at_10_near"] <= row["dist_mean_at_10"]
+    lo = np.argsort(dl(x, V), kind="stable")[:10]
+    assert row["dist_mean_at_10_loss"] == pytest.approx(d[lo].mean())
+    assert row["dice_loss_mean_at_10_loss"] <= row["dice_loss_mean_at_10"]
+    for rule in ("", "_near", "_loss"):
+        for m in ("diversity", "count_diversity", "l0_mean", "implausibility_mean"):
+            assert f"{m}_at_10{rule}" in row

@@ -11,7 +11,8 @@ from cfqd import Constraint, CountingModel, DatasetSpec, Descriptor, Feature, Fe
 from cfqd import models as M
 from cfqd.metrics import constraint_violations
 
-SELECTIONS = ["genetic", "genetic_fixed", "archive", "map_elites", "ns", "nslc", "surprise", "novelty_surprise"]
+SELECTIONS = ["genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc", "surprise",
+              "novelty_surprise"]
 
 
 @pytest.fixture(scope="module")
@@ -206,3 +207,33 @@ def test_map_elites_keeps_valid_counterfactuals_that_change_only_ungrouped_featu
     res = m.explain(x, CountingModel(lr), only_education, desired=1, budget=1500, seed=0)
     no_strategy = [c for c in res.cfs if Descriptor(only_education).strategy(x, c) == (0,)]
     assert no_strategy and (lr.predict(np.array(no_strategy)) == 1).all()
+
+
+def test_dice_loss_outside_dice_matches_dice_mls_own(setup):
+    """Rule C picks the 10 counterfactuals of lowest DiCE loss for EVERY method (random search
+    included), so the loss must be computable without dice-ml, and equal to dice-ml's."""
+    from cfqd.evaluation import DiceLoss
+    X, y, spec, lr, x = setup
+    m = make(setup, "genetic")
+    exp = m._prepare(x, CountingModel(lr), 1)
+    P = exp.cfs
+    qn = exp.data_interface.normalize_data(exp.x1).astype(float)
+    prox = exp.compute_proximity_loss(P, qn)
+    spars = exp.compute_sparsity_loss(P)
+    C = m._decode(exp, P)
+    ours = DiceLoss(X, spec)
+    assert np.allclose(ours.proximity(x, C), prox) and np.allclose(ours.sparsity(x, C), spars)
+    assert np.allclose(ours(x, C), 0.2 * prox + 0.2 * spars)
+
+
+def test_noselect_draws_parents_blindly_and_returns_every_valid_candidate(setup):
+    """The selection floor: DiCE's initialization and crossover, parents drawn uniformly from the
+    current population whatever their loss or novelty; it returns every valid candidate, as the
+    archive control does, so the two differ only in selection."""
+    X, y, spec, lr, x = setup
+    ns = make(setup, "noselect").explain(x, CountingModel(lr), spec, desired=1, budget=1500, seed=0)
+    ga = make(setup, "genetic_fixed").explain(x, CountingModel(lr), spec, desired=1, budget=1500, seed=0)
+    assert ns.n_queries > 1400 and len(ns.cfs) > 10
+    from cfqd.evaluation import DiceLoss
+    loss = DiceLoss(X, spec)
+    assert loss(x, ga.cfs).min() <= loss(x, ns.cfs).min()      # selection pays off on DiCE's loss

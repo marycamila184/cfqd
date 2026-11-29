@@ -119,7 +119,9 @@ class GroundTruth:
         return dict(n_routes=K, routes_found=len(hit), route_recall=len(hit) / K,
                     route_recall_single=float(single) / K,
                     near_route_found=0 in hit, far_routes_found=len(hit - {0}),
-                    cf_on_no_true_route=int(np.sum(self.margins(V).max(axis=1) <= 0)) if len(V) else 0)
+                    cf_on_no_true_route=int(np.sum(self.margins(V).max(axis=1) <= 0)) if len(V) else 0,
+                    # valid for the DATA, not only for the model: share on at least one true route
+                    true_validity=float(np.mean(H.any(axis=1))) if len(V) else np.nan)
 
     @classmethod
     def from_meta(cls, meta: dict) -> "GroundTruth":
@@ -307,7 +309,9 @@ class BimodalTruth:
             n_modes=2, modes_found=len(hit), optimum_is_narrow=best == "narrow",
             optimal_mode_found=best in hit, local_only=bool(hit) and best not in hit,
             narrow_found="narrow" in hit, wide_found="wide" in hit, optimum_excess=excess,
-            cf_on_no_true_mode=int(np.sum(M.max(axis=1) <= 0)) if len(V) else 0)
+            cf_on_no_true_mode=int(np.sum(M.max(axis=1) <= 0)) if len(V) else 0,
+            # valid for the DATA, not only for the model: share inside a true favorable box
+            true_validity=float(np.mean(M.max(axis=1) > 0)) if len(V) else np.nan)
 
     @classmethod
     def from_meta(cls, meta: dict, mads: np.ndarray, d: int) -> "BimodalTruth":

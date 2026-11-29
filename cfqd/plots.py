@@ -18,7 +18,8 @@ METHOD_SELECTION = {
     "moc": ("moc", "genetic"), "moc_map_elites": ("moc", "map_elites"), "moc_ns": ("moc", "ns"),
 }
 # Reference lines (no selection), not compared methods: neutral gray, no categorical slot.
-REFERENCE_STYLES = {"random": dict(color=INK_2, linestyle=":")}
+REFERENCE_STYLES = {"dice_noselect": dict(color=INK_2, linestyle="-"),
+                    "random": dict(color=INK_2, linestyle=":")}
 
 
 def method_style(m: str) -> dict:

@@ -27,12 +27,13 @@ decided after phase 1.
 | `dice_genetic` | DiCE's GA exactly as in `dice-ml` 0.12 | the DiCE people use (reference) |
 | `dice_genetic_fixed` | the same GA with its two bugs fixed | **the main comparison** |
 | `dice_archive` | `dice_genetic_fixed` + returns every valid candidate it evaluated | does QD win only by keeping its history? |
+| `dice_noselect` | no selection: parents drawn uniformly from the current population; returns every valid candidate | the selection floor: does any selection help? |
 | `dice_map_elites` | MAP-Elites on the strategy × effort grid, quality = −DiCE loss | QD |
 | `dice_ns` | novelty search on the continuous behavior vector | QD |
 | `dice_nslc` | novelty + local competition, NSGA-II ranking | QD |
 | `dice_surprise` | surprise search | QD |
 | `dice_novelty_surprise` | 0.5 novelty + 0.5 surprise | QD |
-| `random` | none: neighbors of x with 1-3 changes, every valid one kept | sanity floor |
+| `random` | none: neighbors of x with 1-3 changes, every valid one kept | is naive sampling near x enough? |
 
 Every DiCE variant (`cfqd/methods/dice.py`) runs inside `dice-ml`: the same KD-tree initialization
 (nearest training points of the desired class), the same loss (hinge y-loss + 0.2 proximity +
@@ -69,15 +70,28 @@ only ungrouped features (DiCE's GA keeps them too); the coverage metric ignores 
 returns: the 10 best of the last population (GA), every valid candidate evaluated (archive control), the
 elites (MAP-Elites), archive + final population (novelty family).
 
-**Random search** draws neighbors of x with 1-3 changes under the same constraints; integer-valued
-features (detected from the data, as `dice-ml` does) are rounded, so every method returns the same kind
-of values.
+**The two floors answer different questions.** `dice_noselect` keeps DiCE's initialization (training
+points, so most features change) and crossover and removes selection: it is the floor of the selection
+comparison, and it returns every valid candidate like the archive control, so the two differ only in
+selection. `random` is outside DiCE: neighbors of x with 1-3 changes under the same constraints, which
+asks whether naive sampling near x is already enough. Integer-valued features (detected from the data,
+as `dice-ml` does) are rounded, so every method returns the same kind of values.
 
 ## What is measured
 
-Every method returns a set of a different size, so set-level metrics are taken on the **same k = 10**
-counterfactuals for every method. Two rules pick them, and a claim is made only if it holds under both:
-the closest to x and then farthest-point (`evaluation.select_k`), and the 10 closest to x.
+Every method returns a set of a different size (DiCE's GA its 10 elites, MAP-Elites one per cell, the
+archive control and random search every valid candidate), so set-level metrics are taken on the
+**same k = 10** counterfactuals for every method. Three rules pick them (column suffix), and a claim is
+made only if it holds under all three:
+
+| Rule | Suffix | Picks | Favors |
+| --- | --- | --- | --- |
+| A | `_at_10` | the closest to x, then farthest-point (`select_k`) | large sets, on diversity |
+| B | `_at_10_near` | the 10 closest to x | proximity |
+| C | `_at_10_loss` | the 10 of lowest DiCE loss (`DiceLoss`, tested equal to `dice-ml`'s) | DiCE's own criterion |
+
+Rule C judges every method, random search included, by the yardstick DiCE itself optimizes; for the GA,
+whose 10 elites are its lowest-loss members, it changes nothing.
 
 Metrics follow Guidotti (2024), reported **side by side with a ranking per metric**, plus a distance ×
 diversity plot per method (diversity alone rewards large changes):
@@ -86,11 +100,11 @@ diversity plot per method (diversity alone rewards large changes):
 | --- | --- |
 | size | `n_valid` |
 | validity | `success`, `validity` |
-| dissimilarity (distance, count) | `dist_mean_at_10`, `dist_min`, `l0_mean_at_10` |
-| implausibility | `implausibility_mean_at_10` |
+| dissimilarity (distance, count) | `dist_mean_at_10*`, `dist_min`, `l0_mean_at_10*`, `dice_loss_mean_at_10*` |
+| implausibility | `implausibility_mean_at_10*` |
 | discriminative power | to implement |
 | actionability | `violations` |
-| diversity (distance, count) | `diversity_at_10`, `count_diversity_at_10` |
+| diversity (distance, count) | `diversity_at_10*`, `count_diversity_at_10*` |
 | runtime | `seconds` |
 
 Instability (Guidotti's last metric) is left out: it needs the explanation of neighbors of every
@@ -98,9 +112,13 @@ instance, about twice the cost of a run. Secondary: `coverage` and `coverage_shu
 strategy × effort grid, with the YAML groups and reshuffled; MAP-Elites searches with this grid, so it
 favors it), LOF and yNN.
 
-Simulations: `route_recall` and `route_recall_single` (a route counts only when a counterfactual
-satisfies it alone), `optimal_mode_found`, `local_only`, `modes_found`, `optimum_excess`; LR is
-reported apart in the bimodal one (it cannot represent the narrow box).
+(`*` = the three rules.)
+
+Simulations, where the truth is known: **`true_validity`**, the share of counterfactuals inside a truly
+favorable region (valid for the data, not only for the model: a search can converge on points the model
+accepts by mistake); `route_recall` and `route_recall_single` (a route counts only when a counterfactual
+satisfies it alone); `optimal_mode_found`, `local_only`, `modes_found`, `optimum_excess`. All of them also
+under the three rules. LR is reported apart in the bimodal one (it cannot represent the narrow box).
 
 **Statistics (planned):** paired comparisons of each QD variant against its own GA, Holm-corrected,
 over (dataset, model) blocks with seeds averaged; Friedman across all methods as a summary.
@@ -161,8 +179,8 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
   dropped on 2026-11-28: it is a coarsening of the MAP-Elites grid, so it favored MAP-Elites.
 - **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
-  simulation metrics on the same k; `route_recall_single`; the second selection rule; the fixed GA
-  searching until the budget instead of stopping early.
+  simulation metrics on the same k; `route_recall_single`; selection rules B and C; `true_validity`;
+  `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
 - **Simulations are frozen** before any method is run on them; a change needs a new file.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
@@ -173,7 +191,7 @@ history up to commit `d9b73ba`.
 ## Open issues
 
 - [ ] Phase 2: MOC as a second base method (Python port or R).
-- [ ] Discriminative power; the second selection rule; the distance × diversity plot; statistics script.
+- [ ] Discriminative power; the distance × diversity plot; statistics script.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
 - [ ] The paper draft (`paper/`) still states the old research questions.
