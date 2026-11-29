@@ -223,8 +223,8 @@ history up to commit `d9b73ba`.
   and at every budget.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
-- [ ] The paper draft (`paper/`) compares the QD algorithms with DiCE, Wachter and FACE, the earlier
-  design, not the replacement of DiCE's selection.
+- [ ] Paper (`paper/`, target ACM TELO): results, contributions and conclusion wait for the paired
+  statistics; check the GECCO format rules against the TELO author guidelines.
 - [ ] `notebooks/01`, `02` hold outputs from before class weights and the GMC cleaning (the cells that
   listed the simulations were cleared); re-run them.
 - [ ] Phase 2: MOC as a second base method (Python port or R).
