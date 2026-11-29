@@ -48,8 +48,23 @@ DEFAULT_BUDGETS = [500, 1000, 2000, 5000, 10000]
 # DiCE's and MOC's genetic search, their QD replacements (the GA's selection swapped
 # for MAP-Elites or novelty search) and random search as the sanity floor.
 # name -> (factory, needs_gradient); factory(params, ds, experiment) -> CounterfactualMethod
+def _dice(selection: str):
+    def make(p, ds, exp):
+        from .methods import Dice
+        return Dice(ds.X_train, ds.y_train, ds.spec, selection=selection,
+                    **{"effort_edges": exp.get("effort_edges"), **p})
+    return make
+
+
+def _random(p, ds, exp):
+    from .methods import RandomSearch
+    return RandomSearch(**p)
+
+
 REGISTRY = {
-    "random": (lambda p, ds, exp: __import__("cfqd.methods", fromlist=["RandomSearch"]).RandomSearch(**p), False),
+    **{f"dice_{s}": (_dice(s), False) for s in
+       ("genetic", "genetic_fixed", "archive", "map_elites", "ns", "nslc", "surprise", "novelty_surprise")},
+    "random": (_random, False),
 }
 
 

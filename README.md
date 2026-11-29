@@ -1,48 +1,62 @@
 # CFQD
 
-**Replacing the genetic algorithm of DiCE and MOC with Quality-Diversity: do the counterfactuals hold or improve?**
+**Replacing the selection of DiCE's genetic algorithm with Quality-Diversity: do the counterfactuals hold or improve?**
 
 Course project for INFO7070 (Explainable Machine Learning, PPGInf/UFPR, Prof. Anderson Ara).
 Working title: *Beyond Optimization: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations*.
 
 ## The question
 
-DiCE (Mothilal et al. 2020, genetic search of `dice-ml`) and MOC (Dandl et al. 2020) search for
-counterfactuals with a genetic algorithm (GA). This project keeps each method as it is (its own
-initialization, objectives and variation operators) and **replaces only the GA's selection** with a
-Quality-Diversity (QD) selection: MAP-Elites or novelty search. Random search, with no selection at all,
-is the sanity floor.
+DiCE (Mothilal et al. 2020; the genetic search of `dice-ml`) finds counterfactuals with a genetic
+algorithm (GA). This project keeps DiCE as it is (its initialization, loss and crossover) and **replaces
+only the GA's selection** with Quality-Diversity (QD) selection. Random search, with no selection at
+all, is the sanity floor.
 
-- **RQ1:** in DiCE and in MOC, does QD selection keep the quality of the counterfactuals and increase
-  their diversity?
-- **RQ2:** which QD mechanism works better (MAP-Elites or novelty search), and does it depend on the
-  base method, the dataset and the model?
+- **RQ1:** in DiCE, does QD selection keep the quality of the counterfactuals and increase their
+  diversity?
+- **RQ2:** which QD mechanism works best (MAP-Elites, NS, NSLC, surprise, novelty + surprise), and does
+  it depend on the dataset and the model?
 
 ## Methods
 
-| Base | Name | Selection | Status |
-| --- | --- | --- | --- |
-| DiCE | `dice_genetic` | DiCE's GA (elitism + parents from the fitter half) | to implement |
-| DiCE | `dice_map_elites` | MAP-Elites on the strategy × effort grid, elites ranked by DiCE's loss | to implement |
-| DiCE | `dice_ns` | novelty search on the continuous behavior vector | to implement |
-| MOC | `moc` | MOC's NSGA-II (Python port) | to implement |
-| MOC | `moc_map_elites` | MAP-Elites | to implement |
-| MOC | `moc_ns` | novelty search | to implement |
-| — | `random` | none: neighbors of x with 1-3 changes, every valid one kept | done |
+Phase 1 (the course project): DiCE only. Phase 2 (for a paper): MOC as a second base method,
+decided after phase 1.
 
-Inside each pair (DiCE vs DiCE-QD, MOC vs MOC-QD) the initialization, objectives, operators and the query
-budget are the same; only selection differs. Budgets are counted in model queries.
+| Name | Selection | What it tests |
+| --- | --- | --- |
+| `dice_genetic` | DiCE's GA exactly as in `dice-ml` 0.12 | the DiCE people use (reference) |
+| `dice_genetic_fixed` | the same GA with its two bugs fixed | **the main comparison** |
+| `dice_archive` | `dice_genetic_fixed` + returns every valid candidate it evaluated | does QD win only by keeping its history? |
+| `dice_map_elites` | MAP-Elites on the strategy × effort grid, quality = −DiCE loss | QD |
+| `dice_ns` | novelty search on the continuous behavior vector | QD |
+| `dice_nslc` | novelty + local competition, NSGA-II ranking | QD |
+| `dice_surprise` | surprise search | QD |
+| `dice_novelty_surprise` | 0.5 novelty + 0.5 surprise | QD |
+| `random` | none: neighbors of x with 1-3 changes, every valid one kept | sanity floor |
 
-**DiCE's GA has two bugs** in `dice-ml` 0.12, fixed in `dice_genetic` and in its QD variants alike and
-reported in the paper:
+Every DiCE variant (`cfqd/methods/dice.py`) runs inside `dice-ml`: the same KD-tree initialization
+(nearest training points of the desired class), the same loss (hinge y-loss + 0.2 proximity +
+0.2 sparsity), the same crossover and population size (10 × `total_CFs` = 100). Only the selection of
+parents, and what is kept and returned, changes. `total_CFs` = 10, the k of the set metrics.
+
+**DiCE's GA has two bugs** in `dice-ml` 0.12, fixed in `dice_genetic_fixed` and every variant built on it
+(the QD ones use its mutation), and reported in the paper:
 
 - continuous mutation draws `uniform(low, low)`, so it always sets the feature to its minimum
   (open upstream pull request [#472](https://github.com/interpretml/DiCE/pull/472));
 - parents are drawn from the "first half" of a population that `np.unique` has re-sorted
   lexicographically, not from the fitter half (no upstream report found).
 
-**MOC** exists only in R (package `counterfactuals`); it is ported to Python following the paper and the
-R code, and reported as a reimplementation.
+**Equal effort.** `dice-ml`'s GA stops once its best loss is stable for 5 generations, after a few
+hundred queries out of 10,000 (German 548, Adult 446, GMC 378 on one instance). Every other variant,
+the fixed GA included, searches until the budget or `dice-ml`'s limit of 500 generations.
+
+**Adapter rules shared by every variant:** each distinct row is charged once per explanation (DiCE
+re-predicts its elites every generation); the KD-tree's predictions of the training set are free (the
+training labels are treated as known); the KD initialization's random fallback is capped (uncapped, it
+could spend the whole budget one row at a time); post-hoc sparsity is off (the comparison is about the
+search); when the budget runs out a variant returns what it holds. DiCE's per-value label decoding
+(95% of its run time) is replaced by a vectorized one that gives the same DataFrame (tested).
 
 ## What is measured
 
@@ -102,7 +116,7 @@ cfqd/
 ├── metrics.py  evaluation.py                      distances, plausibility, k-matched selection
 ├── simulation.py                                  routes and bimodal generators + ground truth
 ├── experiment.py                                  batch runner and per-instance summary
-└── methods/  random_search.py  selection.py       random search; novelty and Pareto selection helpers
+└── methods/  dice.py  random_search.py  selection.py   DiCE and its QD variants; random search; selection helpers
 configs/        datasets; experiments/ main, simulation_routes, simulation_bimodal, smoke
 scripts/        run_batch.py
 tests/          pytest suite
@@ -131,8 +145,9 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
 - **Grid-blind diversity only.** An "alternative grid" (which groups changed × number of changes) was
   dropped on 2026-11-28: it is a coarsening of the MAP-Elites grid, so it favored MAP-Elites.
 - **Changed after the first look at results** (2026-11-28), and reported as such: the metric set is now
-  Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE and
-  MOC); simulation metrics on the same k; `route_recall_single`; the second selection rule.
+  Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
+  simulation metrics on the same k; `route_recall_single`; the second selection rule; the fixed GA
+  searching until the budget instead of stopping early.
 - **Simulations are frozen** before any method is run on them; a change needs a new file.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
@@ -142,7 +157,7 @@ history up to commit `d9b73ba`.
 
 ## Open issues
 
-- [ ] Implement `dice_genetic`, `dice_map_elites`, `dice_ns`, the MOC port, `moc_map_elites`, `moc_ns`.
+- [ ] Phase 2: MOC as a second base method (Python port or R).
 - [ ] Discriminative power; the second selection rule; the distance × diversity plot; statistics script.
 - [ ] Integer-valued features (age, counts) can be moved to fractional values.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).

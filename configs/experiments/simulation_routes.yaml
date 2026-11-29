@@ -5,8 +5,16 @@ name: simulation_routes
 datasets: [simulation, simulation_shuffled]
 models: [lr, rf, nn]
 methods:
-  # DiCE's and MOC's genetic search and their QD replacements are added here as they are
-  # implemented: dice_genetic, dice_map_elites, dice_ns, moc, moc_map_elites, moc_ns.
+  # DiCE (dice-ml 0.12, total_CFs = 10): its GA as it is, with the two bugs fixed, and with
+  # memory (the archive control); then the GA's selection replaced by each QD method.
+  dice_genetic:          {}
+  dice_genetic_fixed:    {}
+  dice_archive:          {}
+  dice_map_elites:       {}
+  dice_ns:               {}
+  dice_nslc:             {}
+  dice_surprise:         {}
+  dice_novelty_surprise: {}
   # No selection at all: the sanity floor (neighbors of x with 1-3 changes, every valid one kept).
   random: {batch_size: 50}
 seeds: [0, 1, 2, 3, 4]

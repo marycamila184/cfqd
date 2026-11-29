@@ -3,6 +3,8 @@
   novelty_scores   novelty of each behavior w.r.t. the others and an archive (Lehman & Stanley 2011)
   k_nearest        indices of the k nearest behaviors
   pareto_select    NSGA-II survivor selection: whole fronts, the last one by crowding (Deb et al. 2002)
+  local_competition  NSLC's second objective (Lehman & Stanley 2011b)
+  kmeans, predict_centroids  surprise search's expected behavior (Gravina et al. 2016)
 """
 from __future__ import annotations
 
@@ -78,3 +80,48 @@ def pareto_select(F: np.ndarray, n: int) -> np.ndarray:
         if len(chosen) >= n:
             break
     return np.array(chosen, dtype=int)
+
+
+def local_competition(B: np.ndarray, fit: np.ndarray, B_arch: np.ndarray, fit_arch: np.ndarray,
+                      k: int) -> np.ndarray:
+    """For each row of B: how many of its k nearest neighbours (in B and the archive,
+    excluding itself) have lower fitness."""
+    R = np.vstack([B, B_arch]) if len(B_arch) else B
+    fR = np.concatenate([fit, fit_arch]) if len(B_arch) else fit
+    nn = k_nearest(B, R, k)
+    if nn.shape[1] == 0:
+        return np.zeros(len(B))
+    return (fR[nn] < fit[:, None]).sum(axis=1).astype(float)
+
+
+def kmeans(B: np.ndarray, k: int, rng, init: np.ndarray | None = None, n_iter: int = 20) -> np.ndarray:
+    """Small deterministic Lloyd's k-means (k-means++ seeding from rng, or from ``init``)."""
+    k = min(k, len(B))
+    if init is not None and len(init) == k:
+        C = init.astype(float).copy()
+    else:
+        C = [B[rng.integers(len(B))]]
+        for _ in range(1, k):
+            d2 = (_pairwise(B, np.array(C)) ** 2).min(axis=1)
+            p = d2 / d2.sum() if d2.sum() > 0 else np.full(len(B), 1 / len(B))
+            C.append(B[rng.choice(len(B), p=p)])
+        C = np.array(C, dtype=float)
+    for _ in range(n_iter):
+        lab = _pairwise(B, C).argmin(axis=1)
+        newC = np.array([B[lab == c].mean(axis=0) if (lab == c).any() else C[c] for c in range(k)])
+        if np.allclose(newC, C):
+            break
+        C = newC
+    return C
+
+
+def predict_centroids(prev1: np.ndarray | None, prev2: np.ndarray | None) -> np.ndarray | None:
+    """Linear extrapolation of the centroids of the last two generations."""
+    if prev1 is None or prev2 is None or prev1.shape != prev2.shape:
+        return None
+    return prev1 + (prev1 - prev2)
+
+
+def minmax_scale(v: np.ndarray) -> np.ndarray:
+    span = v.max() - v.min() if len(v) else 0.0
+    return (v - v.min()) / span if span > 0 else np.zeros_like(v)

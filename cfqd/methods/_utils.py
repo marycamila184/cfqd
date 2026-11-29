@@ -1,9 +1,32 @@
-"""Helpers shared outside the search (plausibility uses the scaled space)."""
+"""Helpers: per-instance feasible box (DiCE adapter) and the scaled space (plausibility)."""
 from __future__ import annotations
 
 import numpy as np
 
-from ..schema import DatasetSpec, FeatureType
+from ..schema import Constraint, DatasetSpec, FeatureType
+
+
+def frozen_for(x: np.ndarray, spec: DatasetSpec) -> np.ndarray:
+    """Per-instance frozen mask: frozen constraints + features holding their sentinel."""
+    return np.array([f.constraint.frozen or (f.sentinel is not None and x[j] == f.sentinel)
+                     for j, f in enumerate(spec.features)])
+
+
+def instance_bounds(x: np.ndarray, spec: DatasetSpec):
+    """Feasible box around x: (lo, hi, frozen). Frozen features get lo = hi = x."""
+    frozen = frozen_for(x, spec)
+    lo = np.array([f.low for f in spec.features], dtype=float)
+    hi = np.array([f.high for f in spec.features], dtype=float)
+    for j, f in enumerate(spec.features):
+        if frozen[j]:
+            lo[j] = hi[j] = x[j]
+        elif f.constraint == Constraint.INCREASE_ONLY:
+            lo[j] = max(lo[j], x[j])
+    return lo, hi, frozen
+
+
+def empty(spec: DatasetSpec) -> np.ndarray:
+    return np.empty((0, spec.d))
 
 
 def minmax(spec: DatasetSpec):
