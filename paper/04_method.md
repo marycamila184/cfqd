@@ -182,8 +182,9 @@ comparisons, and a Friedman test summarizes the ranking of all methods.
 - Post-hoc sparsity: if it is applied to the final ten of every method, describe it in "Query budget" and report
   before and after.
 - Statistics: confirm the tests once the script exists (Vitor).
-- Generative AI in the research: ACM asks that AI used in the code, the design or the analysis be described in this
-  section. Claude was used to write and review code and to analyze results. -->
+- Generative AI in the research: under the ACM Policy on Authorship, AI used in the research process (code,
+  analysis, figures) is reported as part of the methodology, in this section. Claude was used to write and review
+  code and to analyze results; write that paragraph before submission. -->
 
 <!-- Material of the first draft that does not describe the method. Kept here, as Marcelo wrote it, in case part of
 it goes back to the introduction or the related work.

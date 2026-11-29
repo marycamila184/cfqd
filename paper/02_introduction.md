@@ -87,9 +87,11 @@ QD-score, which come from the QD literature \cite{mouret2015mapelites,pugh2016qd
 - Controlled simulation: removed on 2026-11-29. The simulation strategy will be redesigned; describe it here only
   if a new one is adopted.
 - Seeds, number of test instances, budgets, number of configurations and CPU time: fill in after the final grid.
-- Generative AI: ACM requires disclosing its use in the writing, in the acknowledgments, in proportion to the text it
-  produced. Parts of this draft were rewritten with Claude.
-- Anonymity: GECCO was double-anonymous. Check the TELO review policy before naming or linking the repository. -->
+- Generative AI: under the updated ACM Policy on Authorship, AI used only to help write the text no longer has to be
+  disclosed, but the authors remain responsible for every claim and citation. AI used in the research itself (code,
+  analysis, figures) is reported in the method (Section 3).
+- Anonymity: TELO uses double-blind review. Do not name or link the repository here. The code goes in as an
+  anonymized reproducibility artifact (for example on Zenodo). -->
 
 <!-- Findings: one paragraph once the paired statistics of the final grid are done. The numbers of the first draft
 came from the earlier design (MAP-Elites against DiCE, Wachter and FACE) and no longer apply. They are in the git
