@@ -1,19 +1,25 @@
 # Paper drafts
 
-Target venue: GECCO 2027, published by ACM. The sections are drafted here in Markdown for review on GitHub and are
-moved to Overleaf once the text is stable.
+Target venue: ACM Transactions on Evolutionary Learning and Optimization (TELO). The GECCO 2027 format below was a
+trial, and its rules still have to be checked against the TELO author guidelines
+(https://dl.acm.org/journal/telo/author-guidelines). ACM asks for review manuscripts in a single column,
+`\documentclass[manuscript]{acmart}`. The sections are drafted here in Markdown for review on GitHub and are moved to
+Overleaf once the text is stable.
 
 | File | Content |
 | --- | --- |
 | `01_abstract.md` | Title, abstract, CCS concepts and keywords |
 | `02_introduction.md` | Section 1 |
 | `03_related_work.md` | Section 2 |
-| `04_method.md` | Material for Section 3, moved from the related work and not yet rewritten |
+| `04_method.md` | Section 3, the method (the unused material of the first draft is kept in a comment at the end) |
 | `references.bib` | Every reference cited in the drafts, ready for `ACM-Reference-Format` |
 
 ## Format rules
 
-From the ACM `acmart` template documentation and the GECCO 2027 call for papers (sources at the end).
+From the ACM `acmart` template documentation and the GECCO 2027 call for papers (sources at the end). The
+generative AI rules below are GECCO's. ACM's own policy allows AI tools in the writing when their use is disclosed,
+in the acknowledgments or prominently elsewhere, in proportion to the text they produced
+(https://www.acm.org/publications/policies/frequently-asked-questions).
 
 - **Template.** ACM `acmart` class with the `sigconf` format, which is the default for proceedings. The GECCO 2027
   call gives the header `\documentclass[dvipsnames, format=sigconf, anonymous=true, review=true]{acmart}`. Check it

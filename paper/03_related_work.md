@@ -37,7 +37,7 @@ Tweaking \cite{tolomei2017tweaking} enumerates the root-to-leaf paths that end i
 smallest adjustment of the input that satisfies one of them. FOCUS \cite{lucic2022focus} replaces the hard splits
 with sigmoid functions, so that gradient descent can run over a differentiable approximation of the ensemble. These
 methods are exact or nearly exact for the models they target but do not transfer to other model families. We do not
-use them as baselines, because the QD algorithms studied here access the model only through its predictions and are
+consider them further, because the methods studied here access the model only through its predictions and are
 compared on three model families.
 
 Instance-based and graph-based methods build the counterfactual from points that already exist in the data or that
@@ -47,9 +47,8 @@ opposite class and copies its attribute values one at a time until the decision 
 them falls in the desired class, and then reduces the number of changed attributes. FACE \cite{poyiadzi2020face}
 builds a graph over the training data, weighted by density, and returns the shortest path to a point of the desired
 class, so that the counterfactual is a real data point reached through dense regions and feasibility is part of the
-construction. The method needs no gradients, but the implementation available in CARLA \cite{pawelczyk2021carla}
-runs only on neural networks. For this reason we adapted that code so that FACE can serve as a baseline on all three
-model families.
+construction. The method needs no gradients, although the implementation available in CARLA \cite{pawelczyk2021carla}
+runs only on neural networks.
 
 Constraint-based methods compute counterfactuals exactly under declared constraints. \citet{ustun2019recourse}
 approach the problem from the side of recourse. For linear classifiers they find the action of minimum cost with
@@ -72,7 +71,9 @@ means, but its front separates solutions by their objective values and not by th
 CERTIFAI \cite{sharma2020certifai} generates counterfactuals with a genetic algorithm and derives measures of
 robustness and fairness from them, and GeCo \cite{schleich2021geco} combines a genetic search with plausibility
 constraints and database techniques that make the search fast enough for interactive use. The genetic variant of
-DiCE also belongs here, since its model-agnostic implementation evolves a population under the DiCE loss. CFNOW
+DiCE also belongs here, since its model-agnostic implementation evolves a population under the DiCE loss. It is
+part of the DiCE library and not of the original paper, which presents the gradient method, and it is the search
+whose selection step this work replaces. CFNOW
 \cite{deoliveira2024cfnow} uses a two-phase tabu search that first finds a valid counterfactual and then refines it to
 escape local optima. Like the genetic methods, it uses only the class probabilities returned by the model and no
 information about its internals.
@@ -89,6 +90,6 @@ its output by change strategy.
 QD algorithms return a set of solutions organized by behavior descriptors chosen by the user rather than by the
 objective \cite{pugh2016qd}. The family includes novelty search \cite{lehman2011abandoning}, novelty search with local
 competition \cite{lehman2011nslc}, MAP-Elites \cite{mouret2015mapelites} and surprise search
-\cite{gravina2019surprise}. To our knowledge, none of them has been applied to counterfactual generation. These four
-algorithms are the ones we compare with DiCE, the gradient method of Wachter et al. and FACE, and Section 3 describes
-them together with the behavior descriptor that connects them to the counterfactual problem.
+\cite{gravina2019surprise}. To our knowledge, none of them has been applied to counterfactual generation. In this work
+each of the four replaces the selection step of the genetic search of DiCE, and Section 3 describes them together
+with the behavior descriptor that connects them to the counterfactual problem.
