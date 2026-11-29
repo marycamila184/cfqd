@@ -1,49 +1,37 @@
-# Beyond Optimization: Quality-Diversity Search for Counterfactual Explanations
+# Beyond Optimization: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations
 
-**Draft — Abstract, Introduction and Related Work.** Written 2026-11-27 against branch `marcelo-21nov`
-(HEAD `f554cd9`). Numbers come from `reports/full_run_results.pt-BR.md` (full grid, re-run of 2026-11-22).
-
-This draft takes the **cautious calibration**: claims are attached to the repertoire the method returns, not to
-the algorithm family, and the three structural asymmetries of the comparison (C1, C2, C3 in the run report) are
-stated in the text rather than left for a reviewer to find. See *Notes on this draft* at the end for the open
-items, including the title question raised by C6.
-
-Authors and order: to be settled by the group. GECCO venues require anonymisation.
-
----
+<!-- Front matter for the ACM acmart template (sigconf, double-anonymous review for GECCO 2027). The format rules and
+the steps to move the text to Overleaf are in README.md in this folder. Draft revised on 2026-11-29 after Mary's
+review (PR #4). Results, contributions and the closing conclusion are left out until the final grid with the four
+QD algorithms has run. -->
 
 ## Abstract
 
-Counterfactual explanations answer the question of what would have to change in an input for a model to decide
-otherwise, and are among the forms of explanation closest to human reasoning. Most established methods formulate
-their generation as an optimisation problem that returns a single point, or a small set obtained by adding a
-diversity penalty to the objective. Both formulations tend to converge on variations of one change strategy, and
-the first depends on gradients or on a well-behaved cost function.
+<!-- GECCO 2027: at most 200 words, mandatory for full papers. Current length: 184 words. No citations here. -->
 
-We formulate counterfactual generation as a quality-diversity (QD) problem, in which the search returns a
-repertoire of solutions that are simultaneously valid and behaviourally distinct. Behaviour is described along two
-axes: the *strategy*, that is, which domain-defined groups of attributes changed and in which direction, and the
-*effort*, that is, how many attributes changed and by how much. Each cell of the resulting archive corresponds to
-one recourse path at one level of effort, so a filled archive is itself a statement about which paths the model
-admits around an instance.
+Counterfactual explanations describe what would have to change in an input for a model to reach a different
+decision. Most established methods, such as the gradient method of Wachter et al., DiCE and MOC, treat their
+generation as an optimization problem. They return a single counterfactual or a small set, and when diversity is
+sought it usually enters the objective as a penalty term. The solutions found tend to be variations of one change
+strategy, and the gradient-based methods also require a differentiable model.
 
-We implement MAP-Elites over this descriptor and compare the repertoire it returns against the sets produced by
-DiCE (genetic and random variants), Wachter's gradient method and FACE, over five tabular decision datasets, three
-model families, ten seeds and five model-query budgets, for 700 configurations in total. At the largest budget the
-MAP-Elites archive occupies 40.9% of the feasible cells of the strategy-by-effort grid against 6.0% for the best
-baseline, and this ordering holds in every one of the 150 (dataset, model, seed) blocks without exception. No method
-violated the documented mutability constraints, and validity is comparable across methods. In a controlled
-simulation whose recourse paths are known by construction, MAP-Elites recovers 0.66 of the planted paths against
-0.34 for the strongest baseline, and is the only method that regularly reaches the distant ones.
+We apply quality-diversity (QD) algorithms to counterfactual generation. A QD algorithm returns a repertoire of
+valid solutions that differ in behavior, and here the behavior of a counterfactual is the change strategy it
+represents and the effort it requires. We compare four QD algorithms (MAP-Elites, novelty search, novelty search
+with local competition and surprise search) with DiCE, the gradient method of Wachter et al. and FACE, on five
+tabular datasets (German Credit, Adult, HELOC, Give Me Some Credit and COMPAS) and three model families (logistic
+regression, random forest and a shallow neural network), under a common budget of model queries.
 
-We argue that these results should not yet be read as a settled comparison between search paradigms, and we report
-why. Coverage is bounded by the number of counterfactuals a method returns, which ranges from one to 85 across the
-methods compared; per returned counterfactual, DiCE attains as many distinct strategies as MAP-Elites or more. The
-MAP-Elites fitness is the same distance used to score proximity. An equal query budget does not imply equal search
-effort, since the median number of queries actually consumed ranges from 1 to 10,000 depending on the method.
-Plausibility, which the hypothesis also concerns, is not measured here. We therefore present this work as a study
-of MAP-Elites as a generator of counterfactual repertoires, together with an open evaluation framework and an
-explicit account of what a fair comparison between QD and optimisation would still require.
+<!-- Results and closing conclusion: to be written once the final grid with the four QD algorithms has run (Mary's
+review, PR #4). -->
 
-*Keywords:* counterfactual explanations, algorithmic recourse, quality diversity, MAP-Elites, explainable
-artificial intelligence, evolutionary computation, benchmarking.
+## CCS Concepts
+
+<!-- Required by ACM for papers longer than two pages. Generate the CCSXML block and the \ccsdesc commands with the
+ACM tool at https://dl.acm.org/ccs and paste them into the LaTeX source, never by hand. Candidates to look for in
+the tool, not yet checked against the classification: a concept for genetic or bio-inspired algorithms, one for
+search methodologies, and one for machine learning. -->
+
+## Keywords
+
+counterfactual, quality diversity, explainable artificial intelligence, evolutionary computation
