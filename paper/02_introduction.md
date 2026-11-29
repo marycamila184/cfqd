@@ -92,12 +92,6 @@ No method produced a counterfactual that violates the documented constraints, in
 Validity is comparable. MAP-Elites finds at least one valid counterfactual for 97.7% of instances, Wachter for
 98.5%, DiCE for roughly 94%, and FACE for 85.5%. The nearest counterfactual returned by MAP-Elites is nearer than
 that of DiCE-genetic, Wachter and FACE in 99% of paired instances.
-
-In the simulation, MAP-Elites recovers 0.66 of the planted paths at 10,000 queries against 0.34 for DiCE-genetic,
-in every (model, seed) block, and it is the only method that regularly reaches the distant paths. Shuffling the
-mapping between attribute groups and descriptor axes, which removes the alignment between the descriptor and the
-planted structure, costs 0.07 of that recall. The advantage therefore does not depend entirely on a descriptor
-chosen with knowledge of the answer.
 -->
 
 The rest of the paper is organized as follows. Section 2 reviews the methods for counterfactual generation and the
