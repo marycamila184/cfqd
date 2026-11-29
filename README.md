@@ -179,7 +179,7 @@ paper/          the paper draft (ACM sigconf; its own README)
 ## How to run
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu   # Python 3.12
 python -m pytest -q tests
 python scripts/run_batch.py --config configs/experiments/smoke.yaml --jobs 8      # minutes
 python scripts/run_batch.py --config configs/experiments/main.yaml --dry-run
@@ -187,7 +187,8 @@ python scripts/run_batch.py --config configs/experiments/main.yaml --jobs 22    
 ```
 
 Results go to `results/<experiment>/`: `summary/` (one row per instance × budget), `runs/` (one row
-per counterfactual) and one manifest per configuration (code version, data md5, parameters). Each
+per counterfactual) and one manifest per configuration (code version, data md5, parameters, library
+versions). Each
 configuration runs single-threaded (`threadpool_limits(1)`); parallelism is across configurations.
 
 ## Decisions
@@ -220,8 +221,6 @@ history up to commit `d9b73ba`.
   before and after (possible offline, from the saved counterfactuals).
 - [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
   and at every budget.
-- [ ] Pin the environment: `requirements.txt` pins only `dice-ml`, run manifests record Python and
-  torch but not scikit-learn, and the cached models warn when loaded with a newer scikit-learn.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
 - [ ] The paper draft (`paper/`) compares the QD algorithms with DiCE, Wachter and FACE, the earlier

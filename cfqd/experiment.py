@@ -267,6 +267,14 @@ def code_version() -> str:
     return f"src:{h.hexdigest()[:10]}"
 
 
+def library_versions() -> dict:
+    """Versions a run depends on beyond Python and torch: the cached models are pickles tied
+    to the scikit-learn that trained them, and DiCE's search depends on dice-ml, numpy and pandas."""
+    from importlib.metadata import version
+    return {k: version(dist) for k, dist in
+            (("sklearn", "scikit-learn"), ("numpy", "numpy"), ("pandas", "pandas"), ("dice_ml", "dice-ml"))}
+
+
 def run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
     """Run one configuration over all instances and budgets; write its files.
     Single-threaded: run_grid parallelizes across configurations, and native pools
@@ -321,7 +329,7 @@ def _run_config(key: RunKey, exp: dict, verbose: bool = False) -> dict:
         code=code_version(),
         dataset_md5=ds.meta.get("source", {}).get("md5"),
         seconds=round(time.perf_counter() - t0, 2),
-        python=platform.python_version(), torch=torch.__version__,
+        python=platform.python_version(), torch=torch.__version__, versions=library_versions(),
         finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     # Every file is written to a temporary name and renamed (atomic). One manifest file per

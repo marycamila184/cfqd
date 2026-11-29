@@ -70,3 +70,17 @@ def test_run_config_searches_with_one_thread_per_library(tmp_path, monkeypatch):
     run_config(RunKey("german_credit", "lr", "random", 0), exp)
     assert seen and set(seen) == {1}
     assert [i["num_threads"] for i in threadpoolctl.threadpool_info()] == before
+
+
+def test_run_manifest_records_the_library_versions(tmp_path, monkeypatch):
+    """Cached models are pickles tied to the scikit-learn that trained them, and DiCE's
+    behaviour depends on dice-ml, numpy and pandas: a run must say which ones it used."""
+    from importlib.metadata import version
+    _isolated_data(tmp_path, monkeypatch)
+    exp = dict(name="t", datasets=["german_credit"], models=["lr"], methods={"random": {}}, seeds=[0],
+               budgets=[300], n_instances=1, out=str(tmp_path / "results"), model_params={})
+    entry = run_config(RunKey("german_credit", "lr", "random", 0), exp)
+    assert entry["versions"] == {"sklearn": version("scikit-learn"), "numpy": version("numpy"),
+                                 "pandas": version("pandas"), "dice_ml": version("dice-ml")}
+    assert json.loads((tmp_path / "results" / "manifest" / f"{entry['key']}.json").read_text())["versions"] \
+        == entry["versions"]
