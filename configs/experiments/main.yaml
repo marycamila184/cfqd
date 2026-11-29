@@ -9,6 +9,8 @@ methods:
   # DiCE (dice-ml 0.12, total_CFs = 10): its GA as it is, with the two bugs fixed, with memory
   # (the archive control) and with no selection; then the GA's selection replaced by each QD method.
   dice_genetic:          {}
+  dice_genetic_full:     {}   # ablation: bugs, no early stop
+  dice_genetic_fixed_early: {}   # ablation: fixed, early stop (the faithful corrected DiCE)
   dice_genetic_fixed:    {}
   dice_archive:          {}
   dice_noselect:         {}   # no selection: parents drawn blindly (the selection floor)

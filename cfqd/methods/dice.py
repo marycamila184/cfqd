@@ -6,6 +6,8 @@ crossover (``mate``) and the same population size (10 x total_CFs). Only the SEL
 parents, and what is kept and returned, changes:
 
   genetic           dice-ml as it is (its own find_counterfactuals, both bugs included)
+  genetic_full      dice-ml's GA, bugs included, run in our loop so that it can search until
+                    the budget (with early_stop=True it reproduces ``genetic`` exactly, tested)
   genetic_fixed     the same GA with two bugs fixed:
                       - continuous mutation drew uniform(low, low), i.e. always the minimum
                         (open upstream PR #472);
@@ -29,6 +31,8 @@ Stopping: dice-ml's own GA (``genetic``) stops once its best loss is stable for 
 after a few hundred queries out of 10,000. Every other variant, the fixed GA and the archive
 control included, searches until the budget or dice-ml's limit of ``maxiterations`` (500)
 generations, so the comparison is at equal effort (``early_stop=True`` restores dice-ml's rule).
+The 2 x 2 ablation separates the two changes: bugs (genetic / genetic_full) vs fixed
+(genetic_fixed with early_stop=True / genetic_fixed), each with and without the early stop.
 
 Adapter rules shared by every variant (kept from the earlier DiCE baseline):
 - every model query goes through CountingModel; a row already queried in this explain() is
@@ -58,9 +62,9 @@ from .selection import (_pairwise, kmeans, local_competition, minmax_scale, nove
 
 os.environ.setdefault("TQDM_DISABLE", "1")  # dice-ml wraps every call in a tqdm bar
 OUTCOME = "__favorable__"
-SELECTIONS = ("genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc",
+SELECTIONS = ("genetic", "genetic_full", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc",
               "surprise", "novelty_surprise")
-GA_SELECTIONS = ("genetic_fixed", "archive")
+GA_SELECTIONS = ("genetic_full", "genetic_fixed", "archive")
 NOVELTY_SELECTIONS = ("ns", "nslc", "surprise", "novelty_surprise")
 
 
@@ -153,6 +157,20 @@ def next_generation(ranked: np.ndarray, n_elite: int, size: int, mate) -> np.nda
     half = ranked[: max(len(ranked) // 2, 1)]
     kids = [mate(half[np.random.randint(len(half))], half[np.random.randint(len(half))])
             for _ in range(size - n_elite)]
+    return np.vstack([elites, np.array(kids).reshape(-1, ranked.shape[1])]) if kids else elites
+
+
+def next_generation_original(pop: np.ndarray, ranked: np.ndarray, n_elite: int, size: int, mate):
+    """dice-ml 0.12's generation step, bug included: the elites are the n_elite best, but the
+    parents are drawn with ``random.randrange`` from the first half of ``pop``, the population
+    as np.unique sorted it (lexicographically), not by loss. Same draws, in the same order, as
+    dice-ml's find_counterfactuals."""
+    elites = ranked[:n_elite]
+    half = int(len(pop) / 2)
+    kids = []
+    for _ in range(size - n_elite):
+        i, j = random.randrange(half), random.randrange(half)
+        kids.append(mate(pop[i], pop[j]))
     return np.vstack([elites, np.array(kids).reshape(-1, ranked.shape[1])]) if kids else elites
 
 
@@ -443,6 +461,7 @@ class Dice(CounterfactualMethod):
 
     # ------------------------------------------------------------ state
     def _reset_state(self):
+        self._generations = 0                     # generations evaluated by _loop
         self._ranked = None                       # last evaluated population, by loss
         self._ranked_valid = None
         self._seen: dict[bytes, tuple[np.ndarray, int]] = {}   # archive control
@@ -476,7 +495,11 @@ class Dice(CounterfactualMethod):
         exp.query_instance_normalized = exp.data_interface.normalize_data(exp.x1).astype("float")
         n_elite, size = exp.total_CFs, exp.population_size
 
+        original = self.selection == "genetic_full"
+
         def mate(a, b):
+            if original:
+                return exp.mate(a, b, features_to_vary, query_instance)   # dice-ml's, bug included
             return mate_fixed(exp, a, b, features_to_vary, query_instance)
         pop = exp.cfs.copy()
         prev_best, stop_cnt = -np.inf, 0
@@ -484,9 +507,11 @@ class Dice(CounterfactualMethod):
             pop = np.unique(pop, axis=0)
             loss = exp.compute_loss(pop, desired_range, desired_class)[:, 1]   # queries
             valid = np.asarray(exp.yloss) <= 0
-            order = np.argsort(loss, kind="stable")
+            # dice-ml sorts with numpy's default kind; genetic_full keeps it so ties break the same way
+            order = np.argsort(loss) if original else np.argsort(loss, kind="stable")
             ranked, rvalid = pop[order], valid[order]
             self._ranked, self._ranked_valid = ranked, rvalid
+            self._generations += 1
             found = self._model.n_queries
             if self.selection in GA_SELECTIONS:
                 if self.selection == "archive":
@@ -498,7 +523,8 @@ class Dice(CounterfactualMethod):
                 prev_best = best
                 if self.early_stop and stop_cnt >= 5:
                     break
-                pop = next_generation(ranked, n_elite, size, mate)
+                pop = (next_generation_original(pop, ranked, n_elite, size, mate) if original
+                       else next_generation(ranked, n_elite, size, mate))
                 continue
             parents = self._observe(exp, ranked, loss[order], rvalid, found)
             if len(parents) == 0:                      # nothing valid yet: DiCE's fitter half
@@ -569,7 +595,7 @@ class Dice(CounterfactualMethod):
     # ------------------------------------------------------------ output
     def _result(self) -> CFResult:
         spec, n = self._spec, self._model.n_queries
-        if self.selection == "genetic_fixed":
+        if self.selection in ("genetic_full", "genetic_fixed"):
             if self._ranked is None:
                 return CFResult(self.name, empty(spec), 0, 0.0)
             top = self._ranked[: self.total_cfs][self._ranked_valid[: self.total_cfs]]

@@ -50,11 +50,11 @@ DEFAULT_BUDGETS = [500, 1000, 2000, 5000, 10000]
 # DiCE's and MOC's genetic search, their QD replacements (the GA's selection swapped
 # for MAP-Elites or novelty search) and random search as the sanity floor.
 # name -> factory(params, ds, experiment) -> CounterfactualMethod
-def _dice(selection: str):
+def _dice(selection: str, **fixed):
     def make(p, ds, exp):
         from .methods import Dice
         return Dice(ds.X_train, ds.y_train, ds.spec, selection=selection,
-                    **{"effort_edges": exp.get("effort_edges"), **p})
+                    **{"effort_edges": exp.get("effort_edges"), **fixed, **p})
     return make
 
 
@@ -67,6 +67,10 @@ REGISTRY = {
     **{f"dice_{s}": _dice(s) for s in
        ("genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc", "surprise",
         "novelty_surprise")},
+    # 2 x 2 ablation of dice-ml's GA: bugs x early stop (dice_genetic = bugs + early stop,
+    # dice_genetic_fixed = fixed + full budget)
+    "dice_genetic_full": _dice("genetic_full"),
+    "dice_genetic_fixed_early": _dice("genetic_fixed", early_stop=True),
     "random": _random,
 }
 

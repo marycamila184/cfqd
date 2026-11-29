@@ -11,7 +11,7 @@ from cfqd import Constraint, CountingModel, DatasetSpec, Descriptor, Feature, Fe
 from cfqd import models as M
 from cfqd.metrics import constraint_violations
 
-SELECTIONS = ["genetic", "genetic_fixed", "archive", "noselect", "map_elites", "ns", "nslc", "surprise",
+SELECTIONS = ["genetic", "genetic_fixed", "genetic_full", "archive", "noselect", "map_elites", "ns", "nslc", "surprise",
               "novelty_surprise"]
 
 
@@ -237,3 +237,47 @@ def test_noselect_draws_parents_blindly_and_returns_every_valid_candidate(setup)
     from cfqd.evaluation import DiceLoss
     loss = DiceLoss(X, spec)
     assert loss(x, ga.cfs).min() <= loss(x, ns.cfs).min()      # selection pays off on DiCE's loss
+
+
+# ------------------------------------------------------------ 2x2 ablation (bugs x early stop)
+@pytest.mark.parametrize("seed", [0, 3])
+def test_genetic_full_with_early_stop_reproduces_dice_mls_own_ga(setup, seed):
+    """genetic_full runs dice-ml's GA (its mate and its parent draw, bugs included) in our loop;
+    with dice-ml's stopping rule switched on it must give exactly dice-ml's result. This is what
+    licenses reading genetic_full (the same GA without the early stop) as 'dice-ml, full budget'."""
+    X, y, spec, lr, x = setup
+    orig = make(setup, "genetic").explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=seed)
+    ours = make(setup, "genetic_full", early_stop=True).explain(x, CountingModel(lr), spec, desired=1,
+                                                                budget=5000, seed=seed)
+    assert len(orig.cfs) > 0 and orig.cfs.shape == ours.cfs.shape
+    # same rows; dice-ml's output DataFrame rounds them at the 8th significant digit
+    assert np.allclose(np.unique(orig.cfs, axis=0), np.unique(ours.cfs, axis=0), rtol=1e-6, atol=1e-6)
+    assert orig.n_queries == ours.n_queries
+
+
+def test_genetic_full_runs_every_generation_but_its_bugs_stall_the_search(setup):
+    """Without the early stop, dice-ml's GA runs all maxiterations generations; with its bugs
+    the population stagnates (children repeat already-queried rows, which are free), so it
+    spends far less than the budget. The fixed GA keeps finding new rows."""
+    X, y, spec, lr, x = setup
+    full = make(setup, "genetic_full")
+    res = full.explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=0)
+    early = make(setup, "genetic_full", early_stop=True)
+    early.explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=0)
+    fixed = make(setup, "genetic_fixed").explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=0)
+    assert full._generations == 500 > early._generations
+    assert 0 < len(res.cfs) <= 10
+    assert res.n_queries < fixed.n_queries
+
+
+def test_ablation_variants_are_registered_with_their_stopping_rule(setup):
+    from cfqd.experiment import REGISTRY, build_method
+    import types
+    X, y, spec, lr, x = setup
+    ds = types.SimpleNamespace(X_train=X, y_train=y, spec=spec)
+    full = build_method("dice_genetic_full", {}, ds, {})
+    early = build_method("dice_genetic_fixed_early", {}, ds, {})
+    assert (full.selection, full.early_stop) == ("genetic_full", False)
+    assert (early.selection, early.early_stop) == ("genetic_fixed", True)
+    res = early.explain(x, CountingModel(lr), spec, desired=1, budget=5000, seed=0)
+    assert res.n_queries < 2500 and len(res.cfs) > 0          # stops early, like dice-ml

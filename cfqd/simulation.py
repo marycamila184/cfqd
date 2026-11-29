@@ -193,6 +193,11 @@ BIMODAL_DEFAULTS = dict(kind="bimodal", seed=20261128, n_samples=6000, base_frac
                         narrow_share=0.3, spread=1.5, label_noise=0.05,
                         moat_width=0.0, moat_share=0.0)
 MODES = ("wide", "narrow")
+# Region metrics: a counterfactual within this distance (in the units of f_a, f_b; the narrow
+# box's half-width) of a box has reached that box's region. Added 2026-11-29 after the first
+# look at the results: a distance-minimizing search stops on the MODEL's boundary, often just
+# outside the true box, and the strict metrics (inside the box) read that as "no mode found".
+REGION_TOLERANCE = 0.35
 
 
 def _bimodal_layout(p: dict):
@@ -285,6 +290,15 @@ class BimodalTruth:
     def label(self, X: np.ndarray) -> np.ndarray:
         return (self.margins(X).max(axis=1) > 0).astype(int)
 
+    def gaps(self, X: np.ndarray) -> np.ndarray:
+        """Chebyshev distance from each row to each box in the (f_a, f_b) plane (0 inside)."""
+        X = np.atleast_2d(X)
+        cols = []
+        for m in MODES:
+            c, h = np.array(self.boxes[m]["center"]), np.array(self.boxes[m]["half"])
+            cols.append(np.maximum(np.abs(X[:, :2] - c) - h, 0.0).max(axis=1))
+        return np.column_stack(cols)
+
     def optimal_distances(self, x: np.ndarray) -> dict:
         """Minimal Guidotti distance from x to each box (only f_a and f_b move)."""
         out = {}
@@ -305,7 +319,15 @@ class BimodalTruth:
             inside = V[M[:, MODES.index(best)] > 0]
             dist = np.sum(np.abs(inside - x) / self.mads, axis=1) / self.d
             excess = float(dist.min() / opt[best] - 1.0)
+        reached = set()
+        if len(V):
+            G = self.gaps(V)
+            near = G.argmin(axis=1)                       # each counterfactual's nearest box
+            ok = G.min(axis=1) <= REGION_TOLERANCE
+            reached = {MODES[i] for i in np.unique(near[ok])}
         return dict(
+            regions_reached=len(reached), optimal_region_reached=best in reached,
+            local_region_only=bool(reached) and best not in reached,
             n_modes=2, modes_found=len(hit), optimum_is_narrow=best == "narrow",
             optimal_mode_found=best in hit, local_only=bool(hit) and best not in hit,
             narrow_found="narrow" in hit, wide_found="wide" in hit, optimum_excess=excess,

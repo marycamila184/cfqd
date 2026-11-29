@@ -112,3 +112,23 @@ def sim_spec():
     df, _ = S.generate(cfg["generator"])
     spec = D.spec_from_config(cfg)
     return spec.fit_ranges(df[spec.names].to_numpy())
+
+
+def test_region_metrics_count_a_counterfactual_just_outside_a_box_as_having_reached_it():
+    """A search that minimizes distance stops on the MODEL's boundary, which can sit just outside
+    the true box: the strict metrics (inside the box) call that 'no mode found'. The region
+    metrics count a counterfactual within the tolerance of a box as having reached its region,
+    so 'went to the right place' is told apart from 'landed inside' (true_validity)."""
+    truth = S.BimodalTruth.from_meta(S.generate({"kind": "bimodal"})[1], mads=np.ones(5), d=5)
+    x = np.zeros(5)                                     # the narrow box is optimal at the origin
+    near_narrow = np.array([0.0, 1.7 - 0.35 - 0.1, 0, 0, 0])   # 0.1 below the narrow box
+    near_wide = np.array([3.0 - 1.0 - 0.1, 0.0, 0, 0, 0])      # 0.1 left of the wide box
+    far = np.array([-3.0, -3.0, 0, 0, 0])                      # near no box
+    s = truth.summary(x, np.array([near_narrow]))
+    assert not s["optimal_mode_found"] and s["optimal_region_reached"]
+    assert s["regions_reached"] == 1 and not s["local_region_only"]
+    s = truth.summary(x, np.array([near_wide]))
+    assert s["regions_reached"] == 1 and s["local_region_only"] and not s["optimal_region_reached"]
+    s = truth.summary(x, np.array([far]))
+    assert s["regions_reached"] == 0 and not s["optimal_region_reached"] and not s["local_region_only"]
+    assert S.REGION_TOLERANCE == 0.35                   # the narrow box's half-width
