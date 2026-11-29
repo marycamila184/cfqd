@@ -111,7 +111,13 @@ class GroundTruth:
         """Per-instance route metrics over the VALID counterfactuals V."""
         hit = self.routes_hit(V)
         K = len(self.routes)
+        # route_recall_single: only counterfactuals that satisfy exactly ONE route count.
+        # One that changes everything and lands on several routes is one dense strategy,
+        # not several (added 2026-11-28 after the first look at the results).
+        H = self.margins(V) > 0 if len(V) else np.zeros((0, K), bool)
+        single = H[H.sum(axis=1) == 1].any(axis=0).sum()
         return dict(n_routes=K, routes_found=len(hit), route_recall=len(hit) / K,
+                    route_recall_single=float(single) / K,
                     near_route_found=0 in hit, far_routes_found=len(hit - {0}),
                     cf_on_no_true_route=int(np.sum(self.margins(V).max(axis=1) <= 0)) if len(V) else 0)
 

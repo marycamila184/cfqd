@@ -82,3 +82,17 @@ def test_summarize_reports_truth_metrics_at_k():
     for k in K_MATCHED:
         assert f"route_recall_at_{k}" in row
     assert row["route_recall_at_1"] == 0.5 and row["route_recall"] == 1.0
+
+
+def test_single_route_recall_ignores_counterfactuals_that_hit_several_routes():
+    """A counterfactual that changes everything and satisfies two routes at once is ONE
+    (dense) strategy: route_recall counts both routes, route_recall_single counts neither."""
+    gt = S.GroundTruth(routes=[[0, 1], [2, 3]], signs=[1, 1], thresholds=[1.0, 3.0])
+    x = np.zeros(4)
+    dense = np.array([1.5, 1.5, 3.5, 3.5])
+    near = np.array([1.5, 1.5, 0, 0])
+    s = gt.summary(x, np.array([dense]))
+    assert s["route_recall"] == 1.0 and s["route_recall_single"] == 0.0
+    s = gt.summary(x, np.array([dense, near]))
+    assert s["route_recall_single"] == 0.5
+    assert gt.summary(x, np.empty((0, 4)))["route_recall_single"] == 0.0

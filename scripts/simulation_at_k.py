@@ -58,6 +58,7 @@ def one_config(summary_path: Path) -> list[dict]:
         if len(V) != r["n_valid"]:
             mism.append("n_valid")
         row["check_mismatch"] = ",".join(mism)
+        row.update({m: v for m, v in full.items() if m not in r})   # metrics added later
         row.update(truth_at_k(truth, x, V, ds.spec))
         out.append(row)
     return out

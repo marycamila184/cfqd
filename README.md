@@ -58,6 +58,9 @@ The simulation metrics are also taken on the same k (`route_recall_at_10`, `opti
 results, because the whole-set metrics credit a method for the size of its set (NS returns ~250
 counterfactuals, GA 50, MAP-Elites ~15). It is reported next to the primary metrics, not in place of
 them; `scripts/simulation_at_k.py` recomputed it for the finished runs from `runs/` (`summary_at_k.csv`).
+A second post-hoc check, `route_recall_single`, counts a route only when a counterfactual satisfies that
+route alone: about half of the NS family's counterfactuals change ~8 of 10 features and land on several
+routes at once, which `route_recall` counts as several strategies.
 
 The strategy × effort grid is the one MAP-Elites searches, so `coverage` favors it; the grid-blind
 columns are the fair diversity measures. Validity and constraint violations are not compared: every
