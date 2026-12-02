@@ -53,7 +53,8 @@ compares them with established counterfactual methods under a common protocol an
 
 In this paper we apply four QD algorithms to counterfactual generation, namely novelty search
 \cite{lehman2011abandoning}, novelty search with local competition \cite{lehman2011nslc}, surprise search
-\cite{gravina2019surprise} and MAP-Elites \cite{mouret2015mapelites}. Rather than building a new generator around
+\cite{gravina2019surprise} and MAP-Elites \cite{mouret2015mapelites}, together with a combination of novelty and
+surprise. Rather than building a new generator around
 each of them, we take the genetic search of DiCE \cite{mothilal2020dice} as it is implemented in its library and
 replace only the step that selects the parents of each generation. The initialization from the nearest training
 points of the desired class, the loss that combines validity, proximity and sparsity, and the crossover stay as they
@@ -78,15 +79,15 @@ random forest and a shallow neural network), and results are reported over sever
 return sets of different sizes, every set measure is computed on the same ten counterfactuals of each method, chosen
 by three rules, and a result is claimed only when it holds under all three. We report the measures defined by
 \citet{guidotti2024counterfactual}, namely validity, dissimilarity, implausibility, actionability, diversity and
-runtime, and as secondary measures the coverage of the feasible cells of the strategy-by-effort grid and the
-QD-score, which come from the QD literature \cite{mouret2015mapelites,pugh2016qd}.
+runtime, and as a secondary measure the coverage of the feasible cells of the strategy-by-effort grid, which comes
+from the QD literature \cite{mouret2015mapelites,pugh2016qd}. The QD-score is reported only among the QD variants.
 
 <!-- Pending in the two paragraphs above (Mary's review, PR #4, and the redesign of 2026-11-29):
 - MOC: second base method in phase 2, replacing the selection of its NSGA-II in the same way.
 - Discriminative power, the last measure of Guidotti: add it once it is implemented (Vitor).
-- Controlled simulation: removed on 2026-11-29. The simulation strategy will be redesigned; describe it here only
-  if a new one is adopted.
-- Seeds, number of test instances, budgets, number of configurations and CPU time: fill in after the final grid.
+- Controlled simulation: out of scope. Removed on 2026-11-29, and a redesign was tried and dropped on 2026-11-30.
+- Seeds, number of test instances, budgets, number of configurations and CPU time: the main run is complete
+  (results/main), so fill these in from it; the 2x2 ablation has not run yet.
 - Generative AI: under the updated ACM Policy on Authorship, AI used only to help write the text no longer has to be
   disclosed, but the authors remain responsible for every claim and citation. AI used in the research itself (code,
   analysis, figures) is reported in the method (Section 3).

@@ -169,8 +169,11 @@ Dissimilarity is the mean distance to the instance, the mean number of changed a
 Implausibility is the mean distance to the nearest training point of the desired class, actionability is the number
 of violated constraints, diversity is the mean pairwise distance among the ten together with the count diversity of DiCE, the mean
 fraction of attributes that differ between two counterfactuals, and runtime is measured in seconds. As secondary measures we report the coverage of the feasible cells of the
-strategy-by-effort grid, also with the groups reassigned at random, the QD-score, and the local outlier factor and
-the yNN measure of CARLA \cite{pawelczyk2021carla} as further checks of plausibility.
+strategy-by-effort grid, also with the groups reassigned at random, and the local outlier factor and
+the yNN measure of CARLA \cite{pawelczyk2021carla} as further checks of plausibility. Among the QD variants only, we
+also report the QD-score, the sum over the occupied cells of the quality $1/(1 + d(x, c))$. It grows with the size of
+the returned set, so it does not compare the QD variants with the genetic search, which returns at most ten
+counterfactuals, or with the controls.
 
 Each variant of DiCE is compared with the corrected search and with the no-selection control in paired tests over the
 blocks formed by a dataset and a model, with the seeds averaged within each block and the Holm correction across the

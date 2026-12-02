@@ -124,7 +124,9 @@ diversity plot per method (diversity alone rewards large changes):
 Instability (Guidotti's last metric) is left out: it needs the explanation of neighbors of every
 instance, about twice the cost of a run. Secondary: `coverage` and `coverage_shuffled` (the
 strategy × effort grid, with the YAML groups and reshuffled; MAP-Elites searches with this grid, so it
-favors it), LOF and yNN.
+favors it), LOF and yNN. `qd_score` (the sum of 1 / (1 + distance) over the occupied cells) is computed for
+every method but reported only among the QD variants: it grows with the size of the set, so it does not compare
+them with the GA (at most 10) or the controls.
 
 (`*` = the three rules.)
 
@@ -152,7 +154,7 @@ range to 1,782; after the drop the range is 0-3.2.
 | Run | Code | State |
 | --- | --- | --- |
 | Main: 5 datasets × 3 models × 10 seeds × 10 methods = 1,500 configurations | `e9a2b78` | complete, no failures; `results/main/` |
-| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`) | `d9a97b7` | implemented and tested, not run yet (the first attempt was stopped) |
+| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`) | `d9a97b7` | implemented and tested, not run yet (the first attempt was stopped); both are listed in `main.yaml`, so resuming the main run adds their 300 configurations |
 
 Preliminary reading of the main run at 10,000 queries, before the paired statistics: QD selection
 raises diversity, but on the real datasets it also moves farther from x and raises DiCE's loss;
@@ -173,7 +175,7 @@ configs/        datasets; experiments/ main, smoke
 scripts/        run_batch.py, aggregate_results.py
 tests/          pytest suite
 notebooks/      dataset and model checks (T5, T6)
-paper/          the paper draft (ACM sigconf; its own README)
+paper/          the paper draft (target ACM TELO; its own README)
 ```
 
 ## How to run
@@ -206,9 +208,10 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
   selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
   The 2×2 ablation was added on 2026-11-29, after the same look.
-- **The simulations were removed** (2026-11-29): the focus for now is DiCE with QD against the
-  methods without QD on the real datasets, and the simulation strategy will be redesigned. The
-  routes and bimodal simulations are in the git history up to commit `d9a97b7`.
+- **No simulations.** The routes and bimodal simulations were removed on 2026-11-29 (they are in the
+  git history up to commit `d9a97b7`), and a redesign with other synthetic geometries was tried and
+  dropped on 2026-11-30. The study stays on DiCE with QD against the methods without QD on the real
+  datasets.
 - **Post-hoc sparsity is off** for every method (`dice-ml`'s default is 0.1). GA against QD stays fair,
   but DiCE against random search does not: see the open issues.
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
@@ -227,7 +230,8 @@ history up to commit `d9b73ba`.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
 - [ ] Paper (`paper/`, target ACM TELO): results, contributions and conclusion wait for the paired
-  statistics; check the GECCO format rules against the TELO author guidelines.
+  statistics; the TELO rules are summarized in `paper/README.md`, and the abstract limit is still to
+  check (the draft has 251 words).
 - [ ] `notebooks/01`, `02` hold outputs from before class weights and the GMC cleaning (the cells that
   listed the simulations were cleared); re-run them.
 - [ ] Phase 2: MOC as a second base method (Python port or R).

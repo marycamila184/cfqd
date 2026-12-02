@@ -1,15 +1,14 @@
 # Beyond Optimization: Benchmarking Quality-Diversity Algorithms for Counterfactual Explanations
 
 <!-- Front matter for the ACM acmart template. Target venue: ACM Transactions on Evolutionary Learning and
-Optimization (TELO); the GECCO 2027 sigconf setup in README.md was a trial, and its format rules still have to be
-checked against the TELO author guidelines. Draft revised on 2026-11-29 after Mary's review (PR #4), and again on the
-same day for the current design, in which the QD algorithms replace the selection of the genetic search of DiCE.
-Results, contributions and the closing conclusion are left out until the paired statistics of the final grid are
-done. -->
+Optimization (TELO), whose rules are summarized in README.md; the GECCO 2027 sigconf setup there was a trial.
+Draft revised on 2026-11-29 after Mary's review (PR #4), and again on the same day for the current design, in which
+the QD algorithms replace the selection of the genetic search of DiCE. Results, contributions and the closing
+conclusion are left out until the paired statistics of the main run are done. -->
 
 ## Abstract
 
-<!-- Current length: 243 words. GECCO allowed at most 200; check the TELO limit. No citations here. -->
+<!-- Current length: 251 words. GECCO allowed at most 200; check the TELO limit. No citations here. -->
 
 Counterfactual explanations describe what would have to change in an input for a model to reach a different
 decision. Most established methods, such as the gradient method of Wachter et al., DiCE and MOC, treat their
@@ -21,15 +20,16 @@ We apply quality-diversity (QD) algorithms to counterfactual generation by repla
 genetic search of DiCE, while its initialization, loss and crossover stay as they are. A QD algorithm returns a
 repertoire of valid solutions that differ in behavior, and here the behavior of a counterfactual is the change
 strategy it represents and the effort it requires. Four QD algorithms take the place of the original selection,
-namely MAP-Elites, novelty search, novelty search with local competition and surprise search. We compare them with
+namely MAP-Elites, novelty search, novelty search with local competition and surprise search, together with a
+combination of novelty and surprise. We compare them with
 the genetic search as released, with a version in which two defects of its implementation are corrected, with two
 controls that keep every valid candidate or remove selection altogether, and with a random search around the
 instance. The comparison covers five tabular datasets (German Credit, Adult, HELOC, Give Me Some Credit and COMPAS)
 and three model families (logistic regression, random forest and a shallow neural network), under a common budget of
 model queries.
 
-<!-- Results and closing conclusion: to be written once the final grid with the four QD algorithms has run (Mary's
-review, PR #4). -->
+<!-- Results and closing conclusion: to be written once the paired statistics of the main run are done; the run
+itself is complete (Mary's review, PR #4). -->
 
 ## CCS Concepts
 
