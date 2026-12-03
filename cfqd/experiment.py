@@ -36,8 +36,8 @@ from . import datasets as D
 from . import models as M
 from .archive import GridArchive
 from .descriptor import Descriptor
-from .evaluation import (DiceLoss, Plausibility, count_diversity, select_k, select_lowest,
-                         select_nearest, shuffled_descriptors)
+from .evaluation import (DiceLoss, Plausibility, count_diversity, revert_unneeded, select_k,
+                         select_lowest, select_nearest, shuffled_descriptors)
 from .metrics import constraint_violations, guidotti_distance, l0, mean_pairwise_distance
 from .model import CountingModel
 from .results import to_frame
@@ -172,6 +172,7 @@ def redundancy_batch(cm: CountingModel, x: np.ndarray, cfs: np.ndarray, desired:
 
 
 K_MATCHED = (1, 5, 10)
+K_CLEAN = 10   # the k at which the set metrics are also reported after revert_unneeded
 
 
 def selection_rules(V, x, spec, k, loss=None) -> dict:
@@ -187,6 +188,37 @@ def selection_rules(V, x, spec, k, loss=None) -> dict:
     return rules
 
 
+def cleaned_metrics(x, Vk, cm, spec, desired, desc: Descriptor, plaus=None, dice_loss=None,
+                    rule: str = "", cleaned=None) -> dict:
+    """Set metrics of the k counterfactuals a rule picked, after revert_unneeded (post-hoc cleanup):
+    columns <metric>_clean_at_<k><rule>. The same k before cleanup are the <metric>_at_<k><rule>
+    columns, so the two compare directly. Cleanup can turn two counterfactuals into the same point
+    (they shared the needed changes): n_distinct counts what is left, and diversity keeps the copies.
+    ``cleaned`` = revert_unneeded(Vk) already computed (scripts/backfill_metrics.py batches it)."""
+    k = K_CLEAN
+    sfx = f"_clean_at_{k}{rule}"
+    names = ("dist_mean", "l0_mean", "dice_loss_mean", "diversity", "count_diversity",
+             "implausibility_mean", "n_strategies", "n_distinct", "redundancy_mean")
+    if len(Vk) == 0:
+        return {f"{m}{sfx}": np.nan for m in names}
+    C = revert_unneeded(cm, x, Vk, desired, spec) if cleaned is None else cleaned
+    arch = GridArchive(desc, x)
+    arch.add_many(C)
+    out = {
+        "dist_mean": float(np.mean([guidotti_distance(x, c, spec) for c in C])),
+        "l0_mean": float(np.mean([l0(x, c) for c in C])),
+        "dice_loss_mean": float(dice_loss(x, C).mean()) if dice_loss is not None else np.nan,
+        "diversity": mean_pairwise_distance(C, spec) if len(C) > 1 else np.nan,
+        "count_diversity": count_diversity(C),
+        "implausibility_mean": (float(plaus.per_cf(C)["implausibility"].mean()) if plaus is not None
+                                else np.nan),
+        "n_strategies": arch.n_strategies(),
+        "n_distinct": len(np.unique(C, axis=0)),
+        "redundancy_mean": float(redundancy_batch(cm, x, C, desired).mean()),
+    }
+    return {f"{m}{sfx}": v for m, v in out.items()}
+
+
 def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
               dice_loss=None) -> dict:
     cfs = np.asarray(res.cfs, dtype=float)
@@ -198,6 +230,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
     arch.add_many(V)
     dists = np.array([guidotti_distance(x, c, spec) for c in V])
     loss = dice_loss(x, V) if (dice_loss is not None and len(V)) else (np.zeros(0) if dice_loss else None)
+    red = redundancy_batch(cm, x, V, desired)   # per valid counterfactual, reused by the k-subsets
     row = dict(
         n_cfs=len(cfs), n_valid=int(valid.sum()),
         validity=float(valid.mean()) if len(cfs) else np.nan,
@@ -209,7 +242,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
         l0_mean=float(np.mean([l0(x, c) for c in V])) if len(V) else np.nan,
         violations=int(sum(constraint_violations(x, c, spec) for c in cfs)),
         diversity=mean_pairwise_distance(V, spec) if len(V) > 1 else np.nan,
-        redundancy_mean=float(redundancy_batch(cm, x, V, desired).mean()) if len(V) else np.nan,
+        redundancy_mean=float(red.mean()) if len(V) else np.nan,
         dice_loss_mean=float(loss.mean()) if loss is not None and len(loss) else np.nan,
         dice_loss_min=float(loss.min()) if loss is not None and len(loss) else np.nan,
         n_queries=int(res.n_queries), seconds=float(res.seconds),
@@ -231,6 +264,7 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
             row[f"n_cells{sfx}"] = len(ak)
             row[f"n_strategies{sfx}"] = ak.n_strategies()
             row[f"dist_mean{sfx}"] = float(dists[idx].mean()) if len(idx) else np.nan
+            row[f"redundancy_mean{sfx}"] = float(red[idx].mean()) if len(idx) else np.nan
             row[f"l0_mean{sfx}"] = float(np.mean([l0(x, c) for c in Vk])) if len(idx) else np.nan
             row[f"diversity{sfx}"] = mean_pairwise_distance(Vk, spec) if len(idx) > 1 else np.nan
             row[f"count_diversity{sfx}"] = count_diversity(Vk)
@@ -238,6 +272,8 @@ def summarize(x, res, cm, spec, desired, desc: Descriptor, plaus=None,
             row[f"lof_outlier_frac{sfx}"] = float(pc["lof_outlier"][idx].mean()) if pc else np.nan
             row[f"dice_loss_mean{sfx}"] = (float(loss[idx].mean()) if loss is not None and len(idx)
                                            else np.nan)
+            if k == K_CLEAN:
+                row.update(cleaned_metrics(x, Vk, cm, spec, desired, desc, plaus, dice_loss, rule))
     # Coverage with the YAML groups reassigned at random: the grouping is a subjective choice.
     covs = []
     for d in shuffled_descriptors(spec, n=5, seed=0, effort_edges=list(desc.effort_edges)):

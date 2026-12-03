@@ -65,8 +65,9 @@ ablation separates them:
 | fixed | `dice_genetic_fixed_early` | `dice_genetic_fixed` |
 
 A test checks that `dice_genetic_full` with the early stop switched on reproduces `dice_genetic`
-exactly. Without the early stop, the buggy GA runs its 500 generations but spends only about 300
-queries: its population stalls, and repeated rows are free because each distinct row is charged once.
+exactly. Without the early stop, the buggy GA runs its 500 generations but, at a 10,000 budget, spends
+only 400 to 900 queries on Adult, COMPAS, GMC and HELOC: its population stalls, and repeated rows are free
+because each distinct row is charged once. On German Credit it spends the whole budget.
 
 **Adapter rules shared by every variant:** each distinct row is charged once per explanation (DiCE
 re-predicts its elites every generation); the KD-tree's predictions of the training set are free (the
@@ -124,7 +125,22 @@ diversity plot per method (diversity alone rewards large changes):
 Instability (Guidotti's last metric) is left out: it needs the explanation of neighbors of every
 instance, about twice the cost of a run. Secondary: `coverage` and `coverage_shuffled` (the
 strategy × effort grid, with the YAML groups and reshuffled; MAP-Elites searches with this grid, so it
-favors it), LOF and yNN.
+favors it), `n_strategies_at_10*` (how many distinct strategies the 10 hold, on the same grid groups, so it
+favors MAP-Elites too), `redundancy_mean_at_10*` (CARLA's redundancy: how many changed features could go
+back to x without losing the desired class, the changes post-hoc sparsity would remove; added after the main run
+and computed from its saved counterfactuals by `scripts/backfill_metrics.py`), LOF and yNN. `qd_score` (the sum of 1 / (1 + distance) over the occupied cells) is computed for
+every method but reported only among the QD variants: it grows with the size of the set, so it does not compare
+them with the GA (at most 10) or the controls.
+
+**Before and after cleanup.** Every rule's 10 are also measured after a post-hoc cleanup
+(`evaluation.revert_unneeded`): each change that can go back to x keeping the desired class is undone, costliest
+first, until none can, so redundancy becomes 0. Columns `<metric>_clean_at_10*` (distance, L0, DiCE loss,
+diversity, count diversity, implausibility, strategies, `n_distinct`, redundancy) sit beside the same 10 before
+cleanup (`<metric>_at_10*`). The question it answers: is the extra diversity of a method real, or made of changes
+nobody needs? The cleanup is broader than `dice-ml`'s post-hoc sparsity, which only moves small changes of
+continuous features (up to the 10% quantile of their deviations, capped at the MAD) and leaves categorical ones.
+It uses uncounted predictions (it runs after the search), like the redundancy metric. Added on 2026-12-02 and
+computed for the main run from its saved counterfactuals (`scripts/backfill_metrics.py`).
 
 (`*` = the three rules.)
 
@@ -152,13 +168,40 @@ range to 1,782; after the drop the range is 0-3.2.
 | Run | Code | State |
 | --- | --- | --- |
 | Main: 5 datasets × 3 models × 10 seeds × 10 methods = 1,500 configurations | `e9a2b78` | complete, no failures; `results/main/` |
-| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`) | `d9a97b7` | implemented and tested, not run yet (the first attempt was stopped) |
+| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`): 300 more, 1,800 in all | `340cb89` | complete on 2026-12-03, no failures, same cached models; `results/main/` |
 
 Preliminary reading of the main run at 10,000 queries, before the paired statistics: QD selection
 raises diversity, but on the real datasets it also moves farther from x and raises DiCE's loss;
 MAP-Elites is the best balance (rule C: diversity 0.54 against 0.24 for `dice_genetic_fixed`, loss
 0.046 against 0.040). The fixed GA converges on a single point: the bugs of the
-original worked as an accidental source of diversity.
+original worked as an accidental source of diversity. Part of the diversity of NS and surprise is unnecessary
+change: under rule C their 10 carry 4.3 and 5.4 changed features that could go back to x keeping the decision,
+against 1.4 for the fixed GA and 1.5 for MAP-Elites (`redundancy_mean_at_10_loss`). After the cleanup
+(`<metric>_clean_at_10_loss`), every method's 10 keep 1.6 to 1.8 changed features. The advantage of NS and
+surprise shrinks but stays: diversity 0.47 and 0.53 against 0.14 for the fixed GA and 0.36 for MAP-Elites,
+above the fixed GA in all 12 dataset × model cells (COMPAS aside), and in rules A and B too; distinct strategies
+3.2 and 3.4 against 1.6 for the fixed GA and 3.1 for MAP-Elites. Most of their extra cost goes away: distance
+0.44 and 0.48 against 0.39, implausibility 0.60 and 0.63 against 0.57. Cleaning can merge counterfactuals: 7.5
+of NS's 10 stay distinct, 8.5 of surprise's, 7.2 for the fixed GA.
+
+Preliminary reading of the 2×2 ablation at 10,000 queries (mean over the 15 dataset × model cells), before
+the paired statistics:
+
+| | success | best DiCE loss | changed features (rule B) | queries spent |
+| --- | --- | --- | --- | --- |
+| `dice_genetic` (bugs, early stop) | 0.911 | 0.069 | 5.2 | 775 |
+| `dice_genetic_full` (bugs, no early stop) | 0.911 | 0.068 | 5.0 | 2,543 |
+| `dice_genetic_fixed_early` (fixed, early stop) | 0.970 | 0.055 | 4.3 | 1,945 |
+| `dice_genetic_fixed` (fixed, no early stop) | 0.969 | 0.038 | 2.7 | 9,970 |
+
+- **With the bugs, a longer search changes nothing:** the population stalls.
+- **The success gain comes from the fixes alone** (GMC 0.81 → 0.95, HELOC 0.91 → 1.00, COMPAS 0.84
+  → 0.90).
+- **DiCE's own objective (the best loss) improves with both** changes: the fixes, then the longer
+  search.
+- **The minimum distance to x does not follow the loss:** the GA optimizes DiCE's loss (with its
+  sparsity term), not Guidotti's distance. It falls on Adult (0.66 → 0.10) and German (0.34 → 0.18)
+  and rises on COMPAS, GMC and HELOC.
 
 ## Layout
 
@@ -170,10 +213,11 @@ cfqd/
 ├── experiment.py  aggregate.py                    batch runner, per-instance summary, aggregated tables
 └── methods/  dice.py  random_search.py  selection.py   DiCE and its QD variants; random search; selection helpers
 configs/        datasets; experiments/ main, smoke
-scripts/        run_batch.py, aggregate_results.py
+scripts/        run_batch.py, aggregate_results.py, backfill_metrics.py
+simulation/     the five synthetic geometries of Vitor's PDF: a separate experiment (its own README)
 tests/          pytest suite
 notebooks/      dataset and model checks (T5, T6)
-paper/          the paper draft (ACM sigconf; its own README)
+paper/          the paper draft (target ACM TELO; its own README)
 ```
 
 ## How to run
@@ -206,11 +250,16 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
   selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
   The 2×2 ablation was added on 2026-11-29, after the same look.
-- **The simulations were removed** (2026-11-29): the focus for now is DiCE with QD against the
-  methods without QD on the real datasets, and the simulation strategy will be redesigned. The
-  routes and bimodal simulations are in the git history up to commit `d9a97b7`.
-- **Post-hoc sparsity is off** for every method (`dice-ml`'s default is 0.1). GA against QD stays fair,
-  but DiCE against random search does not: see the open issues.
+- **Simulations, separate from the main study.** The routes and bimodal simulations were removed on
+  2026-11-29 (git history up to commit `d9a97b7`), and a redesign with other synthetic geometries was
+  dropped on 2026-11-30. On 2026-12-02 the five geometries of Vitor's PDF ("Bases simuladas com
+  ótimos locais") came back as a separate experiment in `simulation/` (see its README).
+  - Same grid and metrics as the main run, plus a fourth model only there, `nn_tuned`, and an oracle
+    for the global optimum.
+  - Results go to `results/simulation/` (not versioned). The study itself stays on the real datasets.
+- **Post-hoc sparsity is off** inside every search (`dice-ml`'s default is 0.1), so the comparison is about the
+  search. Its effect is measured afterwards instead, by cleaning the final 10 of every method the same way
+  (`_clean` columns, above).
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
@@ -219,17 +268,21 @@ history up to commit `d9b73ba`.
 
 ## Open issues
 
-- [ ] Run the 2×2 ablation on the real datasets.
-- [ ] Decide on post-hoc sparsity: apply `dice-ml`'s step to the final 10 of every method and report
-  before and after (possible offline, from the saved counterfactuals).
 - [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
   and at every budget.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
 - [ ] German Credit models stay below the majority class even with class weights.
 - [ ] Paper (`paper/`, target ACM TELO): results, contributions and conclusion wait for the paired
-  statistics; check the GECCO format rules against the TELO author guidelines.
+  statistics; the TELO rules are summarized in `paper/README.md`, and the abstract limit is still to
+  check (the draft has 251 words).
 - [ ] `notebooks/01`, `02` hold outputs from before class weights and the GMC cleaning (the cells that
   listed the simulations were cleared); re-run them.
+- [ ] Gradient DiCE (Mothilal et al. 2020; `dice-ml` `method="gradient"`) as an extra baseline, after the course
+  delivery: the DiCE of the paper, and the only method here with diversity as a penalty term (DPP), which is
+  what the introduction says QD improves on. Only for the differentiable models (LR and MLP, both PyTorch here):
+  random forests and other tree-based models have no gradient and stay out of this comparison. The idea is to
+  add it for some datasets first, after a pilot (German Credit, LR, seed 0). It sits outside the query budget
+  (it reads gradients, not only predictions), runs to convergence, and may break the increase-only constraints.
 - [ ] Phase 2: MOC as a second base method (Python port or R).
 
 ## Division of work

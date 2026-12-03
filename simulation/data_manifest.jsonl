@@ -1,0 +1,5 @@
+{"dataset": "sim_gauss_vale", "md5": "24ee654593f7ee81258056a9a4a6d038", "gen_seed": 123, "n_rows": 1500, "n_features": 2, "favorable_rate": 0.6667}
+{"dataset": "sim_gauss_acima", "md5": "90c8124340809d3f576c6c03405edc3a", "gen_seed": 123, "n_rows": 3000, "n_features": 2, "favorable_rate": 0.6667}
+{"dataset": "sim_senoides", "md5": "77b81384d8c0882f558fbefd89ca7026", "gen_seed": 123, "n_rows": 2000, "n_features": 2, "favorable_rate": 0.5}
+{"dataset": "sim_espirais", "md5": "3a08d00c6dbbdee1309555899b8a3c07", "gen_seed": 123, "n_rows": 10000, "n_features": 2, "favorable_rate": 0.5}
+{"dataset": "sim_molas", "md5": "b86751c116263aff661def9089587e3d", "gen_seed": 123, "n_rows": 10000, "n_features": 3, "favorable_rate": 0.5}

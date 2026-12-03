@@ -28,7 +28,7 @@ KEYS = ["dataset", "model", "method", "budget"]
 NOT_METRICS = set(KEYS) | {"seed", "instance_id", "n_instances"}
 RULES = {"": "A", "_near": "B", "_loss": "C"}
 _AT = re.compile(r"^(?P<metric>.+)_at_(?P<k>\d+)(?P<rule>_near|_loss)?$")
-_DIVERSITY = re.compile(r"^(count_)?diversity(_at_(?P<k>\d+)(_near|_loss)?)?$")
+_DIVERSITY = re.compile(r"^(count_)?diversity(_clean)?(_at_(?P<k>\d+)(_near|_loss)?)?$")
 
 
 def parse_metric(col: str) -> tuple[str, str, int | None]:

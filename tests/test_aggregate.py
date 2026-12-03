@@ -31,9 +31,10 @@ def test_a_single_counterfactual_counts_as_zero_diversity_but_none_stays_missing
     not a missing value that would drop out of the mean. With no valid one it stays missing."""
     df = _rows(instance_id=[1, 2, 3], n_valid=[1, 0, 2],
                diversity_at_10=[np.nan, np.nan, 0.5], count_diversity_at_10_loss=[np.nan, np.nan, 0.25],
-               diversity_at_1=[np.nan, np.nan, np.nan])
+               diversity_at_1=[np.nan, np.nan, np.nan], diversity_clean_at_10_near=[np.nan, np.nan, 0.5])
     out = by_seed(df)
     assert out["diversity_at_10"].iloc[0] == pytest.approx(0.25)          # (0 + 0.5) / 2
+    assert out["diversity_clean_at_10_near"].iloc[0] == pytest.approx(0.25)   # after cleanup too
     assert out["count_diversity_at_10_loss"].iloc[0] == pytest.approx(0.125)
     assert np.isnan(out["diversity_at_1"].iloc[0])                       # one pick: undefined
 
@@ -42,6 +43,7 @@ def test_a_single_counterfactual_counts_as_zero_diversity_but_none_stays_missing
     ("dist_mean_at_10", ("dist_mean", "A", 10)),
     ("dist_mean_at_10_near", ("dist_mean", "B", 10)),
     ("count_diversity_at_5_loss", ("count_diversity", "C", 5)),
+    ("diversity_clean_at_10_loss", ("diversity_clean", "C", 10)),
     ("validity", ("validity", "", None)),
 ])
 def test_parse_metric_splits_the_rule_and_k_out_of_a_column_name(col, expected):

@@ -42,6 +42,7 @@ from .schema import Constraint, DatasetSpec, Feature, FeatureType
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG_DIR = REPO / "configs"
+SIM_CONFIG_DIR = REPO / "simulation" / "configs"   # simulated geometries (simulation/generate.py)
 DATA_DIR = REPO / "data"
 TEST_SIZE = 0.3  # 70/30 stratified, same protocol as Guidotti (2024)
 
@@ -81,7 +82,9 @@ ADULT_COLUMNS = [
 
 # =============================================================== configs
 def config_path(name: str) -> Path:
-    return CONFIG_DIR / f"{name}.yaml"
+    p = CONFIG_DIR / f"{name}.yaml"
+    sim = SIM_CONFIG_DIR / f"{name}.yaml"
+    return sim if not p.exists() and sim.exists() else p
 
 
 def load_config(name: str) -> dict:
@@ -434,6 +437,8 @@ def build(name: str, force: bool = False) -> tuple[pd.DataFrame, dict]:
         return (pd.read_parquet(out / "data.parquet"),
                 json.loads((out / "meta.json").read_text(encoding="utf-8")))
     cfg = load_config(name)
+    if cfg["source"]["kind"] == "simulated":
+        raise FileNotFoundError(f"{name} is simulated: run `python simulation/generate.py` first")
     info = fetch_raw(cfg)
     meta: dict = {"name": name, "base": base_name(cfg), "source": info}
     prep = PREPROCESSORS[base_name(cfg)]

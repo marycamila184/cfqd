@@ -56,7 +56,8 @@ GECCO's rules, including those on generative AI. For TELO, the summary above app
 
 ## Moving to Overleaf
 
-1. Create the project from the ACM `acmart` template and set the document class given in the GECCO call.
+1. Create the project from the ACM `acmart` template and set the TELO review format,
+   `\documentclass[manuscript, anonymous, review]{acmart}` (single column, anonymized for double-blind review).
 2. Upload `references.bib` and end the document with `\bibliographystyle{ACM-Reference-Format}` and
    `\bibliography{references}`.
 3. Put the abstract in `\begin{abstract} ... \end{abstract}` before `\maketitle`, the generated CCS commands after it,

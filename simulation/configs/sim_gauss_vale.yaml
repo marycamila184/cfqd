@@ -1,0 +1,14 @@
+# Case 1, valley gaussians: A = mixture of N((-1.4,0), 0.40 I) and N((1.6,0), 0.40 I), B = N((0,0), 0.15 I), 500 points per component. -- simulated (simulation/generate.py), after Vitor's "Bases simuladas com otimos locais
+# para contrafactuais" (2026-11-29). Favorable = A: a B point must leave the valley, and A's density has two modes (the left wall is closer).
+# Every feature is numeric, free and its own group (the strategy axis of MAP-Elites is then
+# "which coordinates went up or down").
+name: sim_gauss_vale
+target: classe
+favorable_class: "A"         # y = 1 is this class; the explained points are of the other one
+source:
+  kind: simulated
+  generator: sim_gauss_vale
+groups: [x1, x2]
+features:
+  - {name: x1, type: numeric, constraint: free, group: x1}
+  - {name: x2, type: numeric, constraint: free, group: x2}

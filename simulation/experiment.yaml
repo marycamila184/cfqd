@@ -1,0 +1,32 @@
+# Simulated geometries (Vitor's PDF, simulation/generate.py): the same grid as the main run
+# (models, methods, seeds, budgets, instances), so the metrics are the same and comparable.
+#   .venv/bin/python simulation/generate.py
+#   .venv/bin/python simulation/train_tuned.py --jobs 22
+#   .venv/bin/python scripts/run_batch.py --config simulation/experiment.yaml --jobs 22
+name: simulation
+datasets: [sim_gauss_vale, sim_gauss_acima, sim_senoides, sim_espirais, sim_molas]
+# nn_tuned (simulations only): the MLP architecture chosen on the train set, see cfqd/models.py.
+# Trained beforehand, in parallel: .venv/bin/python simulation/train_tuned.py --jobs 22
+models: [lr, rf, nn, nn_tuned]
+methods:
+  # DiCE (dice-ml 0.12, total_CFs = 10): its GA as it is, with the two bugs fixed, with memory
+  # (the archive control) and with no selection; then the GA's selection replaced by each QD method.
+  dice_genetic:          {}
+  dice_genetic_full:     {}   # ablation: bugs, no early stop
+  dice_genetic_fixed_early: {}   # ablation: fixed, early stop (the faithful corrected DiCE)
+  dice_genetic_fixed:    {}
+  dice_archive:          {}
+  dice_noselect:         {}   # no selection: parents drawn blindly (the selection floor)
+  dice_map_elites:       {}
+  dice_ns:               {}
+  dice_nslc:             {}
+  dice_surprise:         {}
+  dice_novelty_surprise: {}
+  # No selection at all: the sanity floor (neighbors of x with 1-3 changes, every valid one kept).
+  random: {batch_size: 50}
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+budgets: [500, 1000, 2000, 5000, 10000]
+n_instances: 20
+effort_edges: [0.1, 0.25, 0.5, 1.0]
+plausibility: true
+out: results/simulation

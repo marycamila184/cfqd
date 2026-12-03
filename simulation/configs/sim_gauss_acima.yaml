@@ -1,0 +1,14 @@
+# Case 2, gaussians with B above: A = mixture of N((-1.5,0), 0.25 I) and N((1.5,0), 0.25 I), B = N((0,1.5), 0.20 I), 1,000 points per component. -- simulated (simulation/generate.py), after Vitor's "Bases simuladas com otimos locais
+# para contrafactuais" (2026-11-29). Favorable = A: by symmetry a B point near x1 = 0 has two tied counterfactuals, one per side.
+# Every feature is numeric, free and its own group (the strategy axis of MAP-Elites is then
+# "which coordinates went up or down").
+name: sim_gauss_acima
+target: classe
+favorable_class: "A"         # y = 1 is this class; the explained points are of the other one
+source:
+  kind: simulated
+  generator: sim_gauss_acima
+groups: [x1, x2]
+features:
+  - {name: x1, type: numeric, constraint: free, group: x1}
+  - {name: x2, type: numeric, constraint: free, group: x2}
