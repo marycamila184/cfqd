@@ -158,8 +158,15 @@ across all methods as a summary.
 | Give Me Some Credit | OpenML 45577 | main |
 | COMPAS | ProPublica, Guidotti's actionability (`compas_guidotti.yaml`) | appendix |
 
+COMPAS stays out of the main comparison because the strategy × effort grid barely varies there. Its only
+actionable features are the counts of past offenses, and only under Guidotti's reading: under a strict one
+(`compas.yaml`, past offenses cannot be reversed) nothing is actionable and the grid is empty. Even under
+Guidotti's reading they form a single group, so the strategy axis has 3 cells, against 27 (GMC) and 81 in the
+other datasets. Its results go to the appendix.
+
 `data/manifest.jsonl` pins id, version and md5 of every dataset. Explained models: logistic
-regression, random forest and a small MLP, all with balanced class weights. GMC drops the rows with
+regression, random forest and a small MLP, all with balanced class weights and fixed hyperparameters
+(see Decisions). GMC drops the rows with
 `MonthlyIncome` ≤ 1 (1.9%): there `DebtRatio` = debt / income is the absolute debt, which stretched its
 range to 1,782; after the drop the range is 0-3.2.
 
@@ -184,24 +191,25 @@ above the fixed GA in all 12 dataset × model cells (COMPAS aside), and in rules
 0.44 and 0.48 against 0.39, implausibility 0.60 and 0.63 against 0.57. Cleaning can merge counterfactuals: 7.5
 of NS's 10 stay distinct, 8.5 of surprise's, 7.2 for the fixed GA.
 
-Preliminary reading of the 2×2 ablation at 10,000 queries (mean over the 15 dataset × model cells), before
-the paired statistics:
+Preliminary reading of the 2×2 ablation at 10,000 queries (mean over the 12 dataset × model cells, COMPAS
+aside), before the paired statistics:
 
 | | success | best DiCE loss | changed features (rule B) | queries spent |
 | --- | --- | --- | --- | --- |
-| `dice_genetic` (bugs, early stop) | 0.911 | 0.069 | 5.2 | 775 |
-| `dice_genetic_full` (bugs, no early stop) | 0.911 | 0.068 | 5.0 | 2,543 |
-| `dice_genetic_fixed_early` (fixed, early stop) | 0.970 | 0.055 | 4.3 | 1,945 |
-| `dice_genetic_fixed` (fixed, no early stop) | 0.969 | 0.038 | 2.7 | 9,970 |
+| `dice_genetic` (bugs, early stop) | 0.929 | 0.076 | 6.0 | 780 |
+| `dice_genetic_full` (bugs, no early stop) | 0.929 | 0.074 | 5.8 | 2,990 |
+| `dice_genetic_fixed_early` (fixed, early stop) | 0.987 | 0.059 | 5.0 | 1,259 |
+| `dice_genetic_fixed` (fixed, no early stop) | 0.985 | 0.039 | 3.0 | 9,969 |
 
 - **With the bugs, a longer search changes nothing:** the population stalls.
-- **The success gain comes from the fixes alone** (GMC 0.81 → 0.95, HELOC 0.91 → 1.00, COMPAS 0.84
-  → 0.90).
+- **The success gain comes from the fixes alone** (GMC 0.81 → 0.95, HELOC 0.91 → 1.00).
 - **DiCE's own objective (the best loss) improves with both** changes: the fixes, then the longer
   search.
 - **The minimum distance to x does not follow the loss:** the GA optimizes DiCE's loss (with its
   sparsity term), not Guidotti's distance. It falls on Adult (0.66 → 0.10) and German (0.34 → 0.18)
-  and rises on COMPAS, GMC and HELOC.
+  and rises on GMC and HELOC.
+- On COMPAS (appendix) the pattern is the same: success 0.84 → 0.90 with the fixes, minimum distance
+  1.66 → 2.19.
 
 ## Layout
 
@@ -260,6 +268,19 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
 - **Post-hoc sparsity is off** inside every search (`dice-ml`'s default is 0.1), so the comparison is about the
   search. Its effect is measured afterwards instead, by cleaning the final 10 of every method the same way
   (`_clean` columns, above).
+- **Explained models are not tuned.** Fixed hyperparameters (`cfqd/models.py`, `DEFAULTS`), the same
+  for every dataset and seed: logistic regression C = 1; random forest with 100 trees and minimum leaf 5; MLP
+  32-16, Adam lr 1e-3, early stopping on 10% of the train set. The only choice made on purpose is the
+  balanced class weights (2026-11-28). The study compares counterfactual methods on the same black box, not
+  classifiers:
+  - every method explains the same model in each dataset × seed, so tuning would move the boundary for all
+    of them alike;
+  - tuning per seed could pick a different architecture per seed and mix model variance into the comparison;
+  - robustness to the model comes from three boundary shapes (linear, axis-aligned steps, smooth non-linear).
+
+  Test balanced accuracy is in the range of Guidotti (2024), and `lr` ≈ `nn` on every dataset. The
+  simulations' `nn_tuned` is the one exception: there the 32-16 MLP did not learn two geometries (accuracy
+  ~0.5).
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
@@ -271,7 +292,8 @@ history up to commit `d9b73ba`.
 - [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
   and at every budget.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
-- [ ] German Credit models stay below the majority class even with class weights.
+- [ ] German Credit: models are only 2-4 points above the majority class (0.70) in test accuracy on average
+  (`lr` 0.72, `rf` 0.74, `nn` 0.72), and below it in seeds 0 and 4.
 - [ ] Paper (`paper/`, target ACM TELO): results, contributions and conclusion wait for the paired
   statistics; the TELO rules are summarized in `paper/README.md`, and the abstract limit is still to
   check (the draft has 251 words).
