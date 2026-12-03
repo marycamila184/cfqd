@@ -193,7 +193,8 @@ cfqd/
 ├── experiment.py  aggregate.py                    batch runner, per-instance summary, aggregated tables
 └── methods/  dice.py  random_search.py  selection.py   DiCE and its QD variants; random search; selection helpers
 configs/        datasets; experiments/ main, smoke
-scripts/        run_batch.py, aggregate_results.py
+scripts/        run_batch.py, aggregate_results.py, backfill_metrics.py
+simulation/     the five synthetic geometries of Vitor's PDF: a separate experiment (its own README)
 tests/          pytest suite
 notebooks/      dataset and model checks (T5, T6)
 paper/          the paper draft (target ACM TELO; its own README)

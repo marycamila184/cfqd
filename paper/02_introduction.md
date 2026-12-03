@@ -85,7 +85,10 @@ feasible cells of the strategy-by-effort grid, which comes from the QD literatur
 <!-- Pending in the two paragraphs above (Mary's review, PR #4, and the redesign of 2026-11-29):
 - MOC: second base method in phase 2, replacing the selection of its NSGA-II in the same way.
 - Discriminative power, the last measure of Guidotti: add it once it is implemented (Vitor).
-- Controlled simulation: out of scope. Removed on 2026-11-29, and a redesign was tried and dropped on 2026-11-30.
+- Controlled simulation: removed on 2026-11-29 and a redesign dropped on 2026-11-30. On 2026-12-02 the five geometries
+  of Vitor's PDF came back as a separate experiment (simulation/, results/simulation/), with the same grid and
+  measures plus a global-optimum oracle. Whether it enters the paper (and where: a section or the appendix) is still
+  to decide; the text above does not mention it yet.
 - Seeds, number of test instances, budgets, number of configurations and CPU time: the main run is complete
   (results/main), so fill these in from it; the 2x2 ablation has not run yet.
 - Generative AI: under the updated ACM Policy on Authorship, AI used only to help write the text no longer has to be
