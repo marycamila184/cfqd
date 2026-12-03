@@ -90,7 +90,7 @@ feasible cells of the strategy-by-effort grid, which comes from the QD literatur
   measures plus a global-optimum oracle. Whether it enters the paper (and where: a section or the appendix) is still
   to decide; the text above does not mention it yet.
 - Seeds, number of test instances, budgets, number of configurations and CPU time: the main run is complete
-  (results/main), so fill these in from it; the 2x2 ablation has not run yet.
+  (results/main), so fill these in from it; the 2x2 ablation ran on 2026-12-03 (1,800 configurations in all).
 - Generative AI: under the updated ACM Policy on Authorship, AI used only to help write the text no longer has to be
   disclosed, but the authors remain responsible for every claim and citation. AI used in the research itself (code,
   analysis, figures) is reported in the method (Section 3).

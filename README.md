@@ -65,8 +65,9 @@ ablation separates them:
 | fixed | `dice_genetic_fixed_early` | `dice_genetic_fixed` |
 
 A test checks that `dice_genetic_full` with the early stop switched on reproduces `dice_genetic`
-exactly. Without the early stop, the buggy GA runs its 500 generations but spends only about 300
-queries: its population stalls, and repeated rows are free because each distinct row is charged once.
+exactly. Without the early stop, the buggy GA runs its 500 generations but, at a 10,000 budget, spends
+only 400 to 900 queries on Adult, COMPAS, GMC and HELOC: its population stalls, and repeated rows are free
+because each distinct row is charged once. On German Credit it spends the whole budget.
 
 **Adapter rules shared by every variant:** each distinct row is charged once per explanation (DiCE
 re-predicts its elites every generation); the KD-tree's predictions of the training set are free (the
@@ -167,7 +168,7 @@ range to 1,782; after the drop the range is 0-3.2.
 | Run | Code | State |
 | --- | --- | --- |
 | Main: 5 datasets × 3 models × 10 seeds × 10 methods = 1,500 configurations | `e9a2b78` | complete, no failures; `results/main/` |
-| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`) | `d9a97b7` | implemented and tested, not run yet (the first attempt was stopped); both are listed in `main.yaml`, so resuming the main run adds their 300 configurations |
+| 2×2 ablation (`dice_genetic_full`, `dice_genetic_fixed_early`): 300 more, 1,800 in all | `340cb89` | complete on 2026-12-03, no failures, same cached models; `results/main/` |
 
 Preliminary reading of the main run at 10,000 queries, before the paired statistics: QD selection
 raises diversity, but on the real datasets it also moves farther from x and raises DiCE's loss;
@@ -182,6 +183,25 @@ above the fixed GA in all 12 dataset × model cells (COMPAS aside), and in rules
 3.2 and 3.4 against 1.6 for the fixed GA and 3.1 for MAP-Elites. Most of their extra cost goes away: distance
 0.44 and 0.48 against 0.39, implausibility 0.60 and 0.63 against 0.57. Cleaning can merge counterfactuals: 7.5
 of NS's 10 stay distinct, 8.5 of surprise's, 7.2 for the fixed GA.
+
+Preliminary reading of the 2×2 ablation at 10,000 queries (mean over the 15 dataset × model cells), before
+the paired statistics:
+
+| | success | best DiCE loss | changed features (rule B) | queries spent |
+| --- | --- | --- | --- | --- |
+| `dice_genetic` (bugs, early stop) | 0.911 | 0.069 | 5.2 | 775 |
+| `dice_genetic_full` (bugs, no early stop) | 0.911 | 0.068 | 5.0 | 2,543 |
+| `dice_genetic_fixed_early` (fixed, early stop) | 0.970 | 0.055 | 4.3 | 1,945 |
+| `dice_genetic_fixed` (fixed, no early stop) | 0.969 | 0.038 | 2.7 | 9,970 |
+
+- **With the bugs, a longer search changes nothing:** the population stalls.
+- **The success gain comes from the fixes alone** (GMC 0.81 → 0.95, HELOC 0.91 → 1.00, COMPAS 0.84
+  → 0.90).
+- **DiCE's own objective (the best loss) improves with both** changes: the fixes, then the longer
+  search.
+- **The minimum distance to x does not follow the loss:** the GA optimizes DiCE's loss (with its
+  sparsity term), not Guidotti's distance. It falls on Adult (0.66 → 0.10) and German (0.34 → 0.18)
+  and rises on COMPAS, GMC and HELOC.
 
 ## Layout
 
@@ -248,7 +268,6 @@ history up to commit `d9b73ba`.
 
 ## Open issues
 
-- [ ] Run the 2×2 ablation on the real datasets.
 - [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
   and at every budget.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
