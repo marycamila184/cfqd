@@ -145,5 +145,107 @@ def test_summary_reports_the_three_selection_rules(setup):
     assert row["dist_mean_at_10_loss"] == pytest.approx(d[lo].mean())
     assert row["dice_loss_mean_at_10_loss"] <= row["dice_loss_mean_at_10"]
     for rule in ("", "_near", "_loss"):
-        for m in ("diversity", "count_diversity", "l0_mean", "implausibility_mean"):
+        for m in ("diversity", "count_diversity", "l0_mean", "implausibility_mean", "redundancy_mean"):
             assert f"{m}_at_10{rule}" in row
+
+
+def test_revert_unneeded_leaves_only_necessary_changes(setup):
+    """Post-hoc cleanup: every change that can go back to x keeping the desired class is undone,
+    so the result is still valid, has redundancy 0 and changes a subset of what it changed."""
+    from cfqd.evaluation import revert_unneeded
+    from cfqd.metrics import redundancy
+    X, y, spec, lr, x = setup
+    cm = CountingModel(lr)
+    res = RandomSearch(max_changes=3).explain(x, cm, spec, desired=1, budget=1500, seed=0)
+    V = res.cfs[cm.predict_uncounted(res.cfs) == 1][:30]
+    extra = V.copy()
+    extra[:, 3] = (x[3] + 1) % 4                    # an unneeded nominal change on top
+    extra = extra[cm.predict_uncounted(extra) == 1]
+    assert len(extra) and any(redundancy(cm, x, c, 1) > 0 for c in extra)
+    clean = revert_unneeded(cm, x, extra, 1, spec)
+    assert (cm.predict_uncounted(clean) == 1).all()
+    assert all(redundancy(cm, x, c, 1) == 0 for c in clean)
+    changed_before = np.abs(extra - x) > 1e-9
+    changed_after = np.abs(clean - x) > 1e-9
+    assert not (changed_after & ~changed_before).any()
+    assert changed_after.sum() < changed_before.sum()
+    assert (clean[changed_after] == extra[changed_after]).all()   # kept changes keep their value
+    assert cm.n_queries == res.n_queries                         # the cleanup spends no budget
+
+
+def test_revert_unneeded_in_one_batch_equals_one_counterfactual_at_a_time(setup):
+    """The cleanup runs every counterfactual in lockstep (one model call per step for all of them,
+    each with its own original x); the result must be what cleaning each one alone gives."""
+    from cfqd.evaluation import revert_unneeded
+    X, y, spec, lr, x = setup
+    cm = CountingModel(lr)
+    pred = cm.predict_uncounted(X)
+    xs = X[np.flatnonzero(pred == 0)[:3]]
+    C, owners = [], []
+    for i, xi in enumerate(xs):
+        res = RandomSearch().explain(xi, cm, spec, desired=1, budget=800, seed=i)
+        V = res.cfs[cm.predict_uncounted(res.cfs) == 1][:8]
+        V[:, 3] = (xi[3] + 1) % 4
+        C.append(V)
+        owners += [i] * len(V)
+    C, owners = np.vstack(C), np.array(owners)
+    batch = revert_unneeded(cm, xs[owners], C, 1, spec)
+    one = np.vstack([_revert_one(cm, xs[o], C[j], spec) for j, o in enumerate(owners)])
+    assert np.array_equal(batch, one)
+
+
+def _revert_one(model, x, c, spec, desired=1):
+    """Reference: the cleanup of one counterfactual, written as plainly as possible."""
+    nom = np.array([f.is_nominal for f in spec.features])
+    mads = np.array([f.mad or 1.0 for f in spec.features])
+    c = c.copy()
+    reverted = True
+    while reverted:
+        reverted = False
+        changed = np.flatnonzero(np.abs(c - x) > 1e-9)
+        cost = np.where(nom[changed], 1.0, np.abs(c[changed] - x[changed]) / mads[changed])
+        for j in changed[np.argsort(-cost, kind="stable")]:
+            y = c.copy()
+            y[j] = x[j]
+            if model.predict_uncounted(y[None, :])[0] == desired:
+                c, reverted = y, True
+    return c
+
+
+def test_summary_reports_the_ten_before_and_after_cleanup(setup):
+    """The same 10 of each rule, after revert_unneeded: columns <metric>_clean_at_10[rule]."""
+    from cfqd.evaluation import DiceLoss
+    X, y, spec, lr, x = setup
+    cm = CountingModel(lr)
+    res = RandomSearch().explain(x, cm, spec, desired=1, budget=1500, seed=0)
+    row = summarize(x, res, cm, spec, 1, Descriptor(spec), plaus=Plausibility(X, y, cm, spec, desired=1),
+                    dice_loss=DiceLoss(X, spec))
+    for rule in ("", "_near", "_loss"):
+        assert row[f"redundancy_mean_clean_at_10{rule}"] == 0
+        assert row[f"l0_mean_clean_at_10{rule}"] <= row[f"l0_mean_at_10{rule}"]
+        assert row[f"dist_mean_clean_at_10{rule}"] <= row[f"dist_mean_at_10{rule}"] + 1e-12
+        for m in ("diversity", "count_diversity", "dice_loss_mean", "implausibility_mean",
+                  "n_strategies", "n_distinct"):
+            assert np.isfinite(row[f"{m}_clean_at_10{rule}"])
+
+
+def test_summary_reports_redundancy_on_the_k_picked_by_each_rule(setup):
+    """CARLA's redundancy (changed features that can go back to x keeping the desired class),
+    averaged over the same k counterfactuals as the other set metrics, besides the mean over
+    every valid counterfactual."""
+    from cfqd.evaluation import DiceLoss
+    from cfqd.metrics import redundancy
+    X, y, spec, lr, x = setup
+    cm = CountingModel(lr)
+    res = RandomSearch().explain(x, cm, spec, desired=1, budget=1500, seed=0)
+    dl = DiceLoss(X, spec)
+    row = summarize(x, res, cm, spec, 1, Descriptor(spec), dice_loss=dl)
+    V = res.cfs[cm.predict_uncounted(res.cfs) == 1]
+    red = np.array([redundancy(cm, x, c, 1) for c in V])
+    d = np.array([guidotti_distance(x, c, spec) for c in V])
+    near = np.argsort(d, kind="stable")[:10]
+    lo = np.argsort(dl(x, V), kind="stable")[:10]
+    assert row["redundancy_mean"] == pytest.approx(red.mean())
+    assert row["redundancy_mean_at_10_near"] == pytest.approx(red[near].mean())
+    assert row["redundancy_mean_at_10_loss"] == pytest.approx(red[lo].mean())
+    assert row["redundancy_mean_at_10"] == pytest.approx(red[select_k(V, x, spec, 10)].mean())

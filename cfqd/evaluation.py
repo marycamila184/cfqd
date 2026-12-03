@@ -141,6 +141,52 @@ class DiceLoss:
         return self.pw * self.proximity(x, C) + self.sw * self.sparsity(x, C)
 
 
+def revert_unneeded(model, x: np.ndarray, C: np.ndarray, desired: int, spec: DatasetSpec,
+                    tol: float = 1e-9) -> np.ndarray:
+    """Post-hoc cleanup of valid counterfactuals: undo every change that is not needed.
+
+    For each counterfactual, the changed features are tried in decreasing order of their cost
+    (|change| / MAD; 1 for a nominal feature) and set back to x whenever the model still gives
+    the desired class; passes repeat until none can go back, so the result has CARLA redundancy 0
+    and keeps only changes it needs, each at its value. Reverting moves toward x, so no
+    actionability constraint can break. Broader than dice-ml's post-hoc sparsity, which moves only
+    small changes of continuous features. Uses uncounted predictions: it runs after the search.
+
+    ``x`` is one instance (d,) or one per counterfactual (n, d). All counterfactuals advance in
+    lockstep, one model call per step for all of them (a single-row call of a random forest costs
+    as much as thousands of rows); each still follows its own sequence, as if cleaned alone."""
+    out = np.array(C, dtype=float, copy=True)
+    n = len(out)
+    if n == 0:
+        return out
+    X0 = np.broadcast_to(np.asarray(x, dtype=float), out.shape)
+    nom = np.array([f.is_nominal for f in spec.features])
+    mads = np.array([f.mad or 1.0 for f in spec.features])
+    todo = np.ones(n, bool)                       # rows that start another pass
+    while todo.any():
+        rows = np.flatnonzero(todo)
+        orders = []
+        for i in rows:                            # each pass: changed features, costliest first
+            changed = np.flatnonzero(np.abs(out[i] - X0[i]) > tol)
+            cost = np.where(nom[changed], 1.0, np.abs(out[i, changed] - X0[i, changed]) / mads[changed])
+            orders.append(changed[np.argsort(-cost, kind="stable")])
+        step, reverted = 0, np.zeros(n, bool)
+        while True:
+            live = [(i, o[step]) for i, o in zip(rows, orders) if step < len(o)]
+            if not live:
+                break
+            idx = np.array([i for i, _ in live])
+            feat = np.array([j for _, j in live])
+            Y = out[idx].copy()
+            Y[np.arange(len(idx)), feat] = X0[idx, feat]
+            ok = model.predict_uncounted(Y) == desired
+            out[idx[ok]] = Y[ok]
+            reverted[idx[ok]] = True
+            step += 1
+        todo = reverted
+    return out
+
+
 def count_diversity(V: np.ndarray, tol: float = 1e-9) -> float:
     """DiCE's count diversity (Mothilal et al., 2020): mean over all pairs of the
     fraction of features whose values differ. Complements the distance-based

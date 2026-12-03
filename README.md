@@ -124,9 +124,22 @@ diversity plot per method (diversity alone rewards large changes):
 Instability (Guidotti's last metric) is left out: it needs the explanation of neighbors of every
 instance, about twice the cost of a run. Secondary: `coverage` and `coverage_shuffled` (the
 strategy × effort grid, with the YAML groups and reshuffled; MAP-Elites searches with this grid, so it
-favors it), LOF and yNN. `qd_score` (the sum of 1 / (1 + distance) over the occupied cells) is computed for
+favors it), `n_strategies_at_10*` (how many distinct strategies the 10 hold, on the same grid groups, so it
+favors MAP-Elites too), `redundancy_mean_at_10*` (CARLA's redundancy: how many changed features could go
+back to x without losing the desired class, the changes post-hoc sparsity would remove; added after the main run
+and computed from its saved counterfactuals by `scripts/backfill_metrics.py`), LOF and yNN. `qd_score` (the sum of 1 / (1 + distance) over the occupied cells) is computed for
 every method but reported only among the QD variants: it grows with the size of the set, so it does not compare
 them with the GA (at most 10) or the controls.
+
+**Before and after cleanup.** Every rule's 10 are also measured after a post-hoc cleanup
+(`evaluation.revert_unneeded`): each change that can go back to x keeping the desired class is undone, costliest
+first, until none can, so redundancy becomes 0. Columns `<metric>_clean_at_10*` (distance, L0, DiCE loss,
+diversity, count diversity, implausibility, strategies, `n_distinct`, redundancy) sit beside the same 10 before
+cleanup (`<metric>_at_10*`). The question it answers: is the extra diversity of a method real, or made of changes
+nobody needs? The cleanup is broader than `dice-ml`'s post-hoc sparsity, which only moves small changes of
+continuous features (up to the 10% quantile of their deviations, capped at the MAD) and leaves categorical ones.
+It uses uncounted predictions (it runs after the search), like the redundancy metric. Added on 2026-12-02 and
+computed for the main run from its saved counterfactuals (`scripts/backfill_metrics.py`).
 
 (`*` = the three rules.)
 
@@ -160,7 +173,15 @@ Preliminary reading of the main run at 10,000 queries, before the paired statist
 raises diversity, but on the real datasets it also moves farther from x and raises DiCE's loss;
 MAP-Elites is the best balance (rule C: diversity 0.54 against 0.24 for `dice_genetic_fixed`, loss
 0.046 against 0.040). The fixed GA converges on a single point: the bugs of the
-original worked as an accidental source of diversity.
+original worked as an accidental source of diversity. Part of the diversity of NS and surprise is unnecessary
+change: under rule C their 10 carry 4.3 and 5.4 changed features that could go back to x keeping the decision,
+against 1.4 for the fixed GA and 1.5 for MAP-Elites (`redundancy_mean_at_10_loss`). After the cleanup
+(`<metric>_clean_at_10_loss`), every method's 10 keep 1.6 to 1.8 changed features. The advantage of NS and
+surprise shrinks but stays: diversity 0.47 and 0.53 against 0.14 for the fixed GA and 0.36 for MAP-Elites,
+above the fixed GA in all 12 dataset × model cells (COMPAS aside), and in rules A and B too; distinct strategies
+3.2 and 3.4 against 1.6 for the fixed GA and 3.1 for MAP-Elites. Most of their extra cost goes away: distance
+0.44 and 0.48 against 0.39, implausibility 0.60 and 0.63 against 0.57. Cleaning can merge counterfactuals: 7.5
+of NS's 10 stay distinct, 8.5 of surprise's, 7.2 for the fixed GA.
 
 ## Layout
 
@@ -212,8 +233,9 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
   git history up to commit `d9a97b7`), and a redesign with other synthetic geometries was tried and
   dropped on 2026-11-30. The study stays on DiCE with QD against the methods without QD on the real
   datasets.
-- **Post-hoc sparsity is off** for every method (`dice-ml`'s default is 0.1). GA against QD stays fair,
-  but DiCE against random search does not: see the open issues.
+- **Post-hoc sparsity is off** inside every search (`dice-ml`'s default is 0.1), so the comparison is about the
+  search. Its effect is measured afterwards instead, by cleaning the final 10 of every method the same way
+  (`_clean` columns, above).
 - **Model cache:** `models/<dataset>/seed<k>/params.json` stores the training parameters and a hash of
   the training data; a model trained with other parameters or on other data is retrained.
 
@@ -223,8 +245,6 @@ history up to commit `d9b73ba`.
 ## Open issues
 
 - [ ] Run the 2×2 ablation on the real datasets.
-- [ ] Decide on post-hoc sparsity: apply `dice-ml`'s step to the final 10 of every method and report
-  before and after (possible offline, from the saved counterfactuals).
 - [ ] Statistics script; discriminative power; the distance × diversity plot under the three rules
   and at every budget.
 - [ ] Feasible cells are counted per dataset, not per instance (coverage is a lower bound).
@@ -234,6 +254,12 @@ history up to commit `d9b73ba`.
   check (the draft has 251 words).
 - [ ] `notebooks/01`, `02` hold outputs from before class weights and the GMC cleaning (the cells that
   listed the simulations were cleared); re-run them.
+- [ ] Gradient DiCE (Mothilal et al. 2020; `dice-ml` `method="gradient"`) as an extra baseline, after the course
+  delivery: the DiCE of the paper, and the only method here with diversity as a penalty term (DPP), which is
+  what the introduction says QD improves on. Only for the differentiable models (LR and MLP, both PyTorch here):
+  random forests and other tree-based models have no gradient and stay out of this comparison. The idea is to
+  add it for some datasets first, after a pilot (German Credit, LR, seed 0). It sits outside the query budget
+  (it reads gradients, not only predictions), runs to convergence, and may break the increase-only constraints.
 - [ ] Phase 2: MOC as a second base method (Python port or R).
 
 ## Division of work

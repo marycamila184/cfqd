@@ -110,7 +110,14 @@ candidates, the library fills the population with random points predicted one at
 valid, which can spend the whole budget on datasets where valid points are rare, so this fill is capped at a fifth of
 the remaining budget. When the budget runs out, every method returns what it holds at that moment. The library also
 offers a post-processing step that moves each changed attribute back toward its original value, with a default
-threshold of 0.1, which is switched off for every variant because the comparison concerns the search.
+threshold of 0.1, which is switched off for every variant because the comparison concerns the search. Its effect is
+measured separately, after the search. The ten counterfactuals that each selection rule picks are also evaluated
+after a cleanup that undoes every change the model does not need. The changed attributes of each counterfactual are
+tried from the costliest to the cheapest, each is set back to the value of the instance whenever the counterfactual
+stays valid, and the passes repeat until no change can be undone. Every set measure is reported before and after this
+cleanup, which tells how much of the diversity of a method comes from changes that are not needed. The cleanup is
+broader than the step of the library, which only moves small changes of continuous attributes, and like that step it
+does not draw on the query budget.
 
 ### Datasets, constraints and models
 
@@ -163,14 +170,18 @@ Every set measure is therefore computed on the same ten counterfactuals of each 
 first takes the counterfactual closest to the instance and then, repeatedly, the one farthest from those already
 chosen, which favors large sets on diversity. The second takes the ten closest to the instance, and the third the ten
 with the lowest DiCE loss, the criterion of DiCE itself. A result is claimed only when it holds under all three rules.
-On these ten we report the measures of \citet{guidotti2024counterfactual}. Validity is the share of counterfactuals
-that the model assigns to the desired class, together with the share of instances for which at least one was found.
-Dissimilarity is the mean distance to the instance, the mean number of changed attributes and the mean DiCE loss.
-Implausibility is the mean distance to the nearest training point of the desired class, actionability is the number
-of violated constraints, diversity is the mean pairwise distance among the ten together with the count diversity of DiCE, the mean
+We report the measures of \citet{guidotti2024counterfactual}. Validity and actionability are taken on the whole
+returned set, because the ten are chosen among the valid counterfactuals. Validity is the share of the returned
+counterfactuals that the model assigns to the desired class, together with the share of instances for which at least
+one was found, and actionability is the number of violated constraints, which was zero for every method. The other
+measures are taken on the ten. Dissimilarity is the mean distance to the instance, the mean number of changed
+attributes and the mean DiCE loss. Implausibility is the mean distance to the nearest training point of the desired
+class, diversity is the mean pairwise distance among the ten together with the count diversity of DiCE, the mean
 fraction of attributes that differ between two counterfactuals, and runtime is measured in seconds. As secondary measures we report the coverage of the feasible cells of the
-strategy-by-effort grid, also with the groups reassigned at random, and the local outlier factor and
-the yNN measure of CARLA \cite{pawelczyk2021carla} as further checks of plausibility. Among the QD variants only, we
+strategy-by-effort grid, also with the groups reassigned at random, the number of distinct strategies among the ten,
+which counts how many change strategies the set offers but relies on the same groups as the grid, the redundancy of
+CARLA \cite{pawelczyk2021carla}, the number of changed attributes that could return to the value of the instance
+without losing the desired class, and the local outlier factor and the yNN measure of CARLA \cite{pawelczyk2021carla} as further checks of plausibility. Among the QD variants only, we
 also report the QD-score, the sum over the occupied cells of the quality $1/(1 + d(x, c))$. It grows with the size of
 the returned set, so it does not compare the QD variants with the genetic search, which returns at most ten
 counterfactuals, or with the controls.
@@ -182,8 +193,7 @@ comparisons, and a Friedman test summarizes the ranking of all methods.
 <!-- Pending in this section:
 - Table 1 caption, and whether COMPAS stays in the appendix.
 - Discriminative power: add to the measures once it is implemented (Vitor).
-- Post-hoc sparsity: if it is applied to the final ten of every method, describe it in "Query budget" and report
-  before and after.
+- Post-hoc cleanup: described in "Query budget"; the results section reports every set measure before and after.
 - Statistics: confirm the tests once the script exists (Vitor).
 - Generative AI in the research: under the ACM Policy on Authorship, AI used in the research process (code,
   analysis, figures) is reported as part of the methodology, in this section. Claude was used to write and review

@@ -79,8 +79,8 @@ random forest and a shallow neural network), and results are reported over sever
 return sets of different sizes, every set measure is computed on the same ten counterfactuals of each method, chosen
 by three rules, and a result is claimed only when it holds under all three. We report the measures defined by
 \citet{guidotti2024counterfactual}, namely validity, dissimilarity, implausibility, actionability, diversity and
-runtime, and as a secondary measure the coverage of the feasible cells of the strategy-by-effort grid, which comes
-from the QD literature \cite{mouret2015mapelites,pugh2016qd}. The QD-score is reported only among the QD variants.
+runtime, and as secondary measures the number of distinct change strategies among the ten and the coverage of the
+feasible cells of the strategy-by-effort grid, which comes from the QD literature \cite{mouret2015mapelites,pugh2016qd}. The QD-score is reported only among the QD variants.
 
 <!-- Pending in the two paragraphs above (Mary's review, PR #4, and the redesign of 2026-11-29):
 - MOC: second base method in phase 2, replacing the selection of its NSGA-II in the same way.
