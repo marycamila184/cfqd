@@ -19,3 +19,12 @@ results/*
 results/main/*
 !results/main/manifest.jsonl
 !results/main/aggregate/
+# The simulations (simulation/, Vitor's geometries), the same way, plus the oracle's summary
+# (oracle/per_instance.csv, 33 MB, is not versioned: simulation/oracle.py rebuilds it).
+!results/simulation/
+results/simulation/*
+!results/simulation/manifest.jsonl
+!results/simulation/aggregate/
+!results/simulation/oracle/
+results/simulation/oracle/*
+!results/simulation/oracle/summary.csv
