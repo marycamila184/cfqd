@@ -6,6 +6,7 @@
 | lr_sk | logistic regression, sklearn   | check only: must agree with ``lr``     |
 | rf    | random forest, sklearn         | explained model                        |
 | nn    | MLP, PyTorch, 2 hidden, ReLU   | explained model                        |
+| nn_tuned | MLP, architecture and learning rate chosen on the train set | simulations only |
 
 Every model takes the SAME input as the rest of cfqd (float vector in spec order,
 categorical codes 0..k-1) and exposes ``predict_proba``; the encoding (standardization,
@@ -15,10 +16,12 @@ Files (one folder per seed, because one seed controls the split, the training an
 the search)::
 
     models/<dataset>/seed<k>/logreg_pt.pt  logreg_sk.pkl  trees.pkl  mlp.pt  metrics.json
+                             [mlp_tuned.pt  tuning_nn_tuned.json]
 """
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import joblib
@@ -33,7 +36,8 @@ from .schema import DatasetSpec, FeatureType
 
 REPO = Path(__file__).resolve().parents[1]
 MODELS_DIR = REPO / "models"
-FILES = {"lr": "logreg_pt.pt", "lr_sk": "logreg_sk.pkl", "rf": "trees.pkl", "nn": "mlp.pt"}
+FILES = {"lr": "logreg_pt.pt", "lr_sk": "logreg_sk.pkl", "rf": "trees.pkl", "nn": "mlp.pt",
+         "nn_tuned": "mlp_tuned.pt"}
 MODEL_KINDS = ("lr", "rf", "nn")      # the three explained models
 # class_weight "balanced" (2026-11-28): without it the GMC models (93% favorable) reached a
 # balanced accuracy of only ~0.57 and German Credit RF/NN barely beat the majority class.
@@ -43,6 +47,15 @@ DEFAULTS = {
     "rf": {"n_estimators": 100, "min_samples_leaf": 5, "class_weight": "balanced"},
     "nn": {"hidden": [32, 16], "lr": 1e-3, "batch_size": 256, "max_epochs": 100,
            "patience": 10, "weight_decay": 1e-4, "class_weight": "balanced"},
+    # Simulations only (2026-12-02): the 32-16 MLP above does not learn the spirals or the
+    # springs (test accuracy ~0.5). Grid search on a stratified 20% holdout of the TRAIN set
+    # (the test set is never seen) by balanced accuracy; the SMALLEST network within `tol` of
+    # the best wins (smaller gaps are noise on a holdout of a few hundred points), then it is
+    # retrained on the whole train set with the same early stopping as `nn`.
+    "nn_tuned": {"grid": {"hidden": [[32, 16], [64, 64], [128, 128, 128], [256, 256, 256]],
+                          "lr": [1e-3, 3e-3]},
+                 "holdout": 0.2, "tol": 0.01, "batch_size": 128, "max_epochs": 600,
+                 "patience": 60, "weight_decay": 0.0, "class_weight": "balanced"},
 }
 
 
@@ -275,6 +288,40 @@ def train_mlp(X, y, enc: Encoder, seed: int, hidden=(32, 16), lr: float = 1e-3,
     return TorchModel(net, "nn")
 
 
+def balanced_accuracy(y, p) -> float:
+    y, p = np.asarray(y), np.asarray(p)
+    return float(0.5 * (np.mean(p[y == 1] == 1) + np.mean(p[y == 0] == 0)))
+
+
+def train_mlp_tuned(X, y, enc: Encoder, seed: int, grid: dict, holdout: float = 0.2,
+                    tol: float = 0.01, **fixed) -> TorchModel:
+    """``nn_tuned``: see DEFAULTS. The record of every trial is in ``model.tuning``."""
+    fit, val = train_test_split(np.arange(len(y)), test_size=holdout, stratify=y, random_state=seed)
+    trials = []
+    for hidden in grid["hidden"]:
+        for lr in grid["lr"]:
+            m = train_mlp(X[fit], y[fit], enc, seed, hidden=hidden, lr=lr, **fixed)
+            sizes = [enc.dim] + list(hidden) + [1]
+            trials.append(dict(hidden=list(hidden), lr=lr,
+                               n_params=int(sum((a + 1) * b for a, b in zip(sizes, sizes[1:]))),
+                               val_balanced_acc=balanced_accuracy(y[val], m.predict(X[val]))))
+    top = max(t["val_balanced_acc"] for t in trials)
+    best = min((t for t in trials if t["val_balanced_acc"] >= top - tol),
+               key=lambda t: (t["n_params"], -t["val_balanced_acc"]))
+    model = train_mlp(X, y, enc, seed, hidden=best["hidden"], lr=best["lr"], **fixed)
+    model.kind = "nn_tuned"
+    model.tuning = dict(chosen=dict(hidden=best["hidden"], lr=best["lr"], **fixed),
+                        holdout=holdout, tol=tol, best_val_balanced_acc=top, trials=trials)
+    return model
+
+
+def _write_json(path: Path, obj) -> None:
+    """Atomic: concurrent readers never see a half-written file."""
+    tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}")
+    tmp.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 # ============================================================== train/load
 def model_dir(dataset: str, seed: int) -> Path:
     return MODELS_DIR / dataset / f"seed{seed}"
@@ -292,6 +339,8 @@ def _train(kind: str, ds, params: dict):
         return train_lr_sklearn(X, y, enc, ds.seed, **p)
     if kind == "nn":
         return train_mlp(X, y, enc, ds.seed, **p)
+    if kind == "nn_tuned":
+        return train_mlp_tuned(X, y, enc, ds.seed, **p)
     raise ValueError(f"unknown model kind {kind!r}")
 
 
@@ -326,8 +375,11 @@ def get_model(ds, kind: str, params: dict | None = None, force: bool = False):
     model = _train(kind, ds, params or {})
     path.parent.mkdir(parents=True, exist_ok=True)
     model.save(path)
+    if getattr(model, "tuning", None) is not None:
+        _write_json(model_dir(ds.name, ds.seed) / f"tuning_{kind}.json", model.tuning)
+    stored = json.loads(ppath.read_text(encoding="utf-8")) if ppath.exists() else {}
     stored[kind] = want
-    ppath.write_text(json.dumps(stored, indent=2), encoding="utf-8")
+    _write_json(ppath, stored)
     _write_metrics(ds, kind, model)
     return model
 
@@ -347,7 +399,7 @@ def _write_metrics(ds, kind: str, model) -> None:
     path = model_dir(ds.name, ds.seed) / "metrics.json"
     m = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     m[kind] = evaluate(model, ds)
-    path.write_text(json.dumps(m, indent=2), encoding="utf-8")
+    _write_json(path, m)
 
 
 def train_all(ds, kinds=("lr", "lr_sk", "rf", "nn"), params: dict | None = None,

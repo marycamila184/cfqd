@@ -1,0 +1,14 @@
+# Case 4, interleaved spirals: port of mlbench.spirals(10000, cycles = 6, sd = 0.05). -- simulated (simulation/generate.py), after Vitor's "Bases simuladas com otimos locais
+# para contrafactuais" (2026-11-29). Favorable = 1: one long thin band per class, alternating about 12 times along any radius.
+# Every feature is numeric, free and its own group (the strategy axis of MAP-Elites is then
+# "which coordinates went up or down").
+name: sim_espirais
+target: classe
+favorable_class: "1"         # y = 1 is this class; the explained points are of the other one
+source:
+  kind: simulated
+  generator: sim_espirais
+groups: [x1, x2]
+features:
+  - {name: x1, type: numeric, constraint: free, group: x1}
+  - {name: x2, type: numeric, constraint: free, group: x2}

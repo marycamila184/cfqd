@@ -1,0 +1,14 @@
+# Case 3, crossed sinusoids: x1 ~ U(0, 8), x2 = +-2 sin(x1) + N(0, 0.5^2), 1,000 points per class. -- simulated (simulation/generate.py), after Vitor's "Bases simuladas com otimos locais
+# para contrafactuais" (2026-11-29). Favorable = 1: Bayes rule x2 sin(x1) > 0, three disconnected target regions.
+# Every feature is numeric, free and its own group (the strategy axis of MAP-Elites is then
+# "which coordinates went up or down").
+name: sim_senoides
+target: classe
+favorable_class: "1"         # y = 1 is this class; the explained points are of the other one
+source:
+  kind: simulated
+  generator: sim_senoides
+groups: [x1, x2]
+features:
+  - {name: x1, type: numeric, constraint: free, group: x1}
+  - {name: x2, type: numeric, constraint: free, group: x2}

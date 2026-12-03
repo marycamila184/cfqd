@@ -229,10 +229,13 @@ configuration runs single-threaded (`threadpool_limits(1)`); parallelism is acro
   Guidotti's (it replaced a set fixed earlier the same day, together with the redesign around DiCE);
   selection rules B and C; `dice_noselect`; the fixed GA searching until the budget instead of stopping early.
   The 2×2 ablation was added on 2026-11-29, after the same look.
-- **No simulations.** The routes and bimodal simulations were removed on 2026-11-29 (they are in the
-  git history up to commit `d9a97b7`), and a redesign with other synthetic geometries was tried and
-  dropped on 2026-11-30. The study stays on DiCE with QD against the methods without QD on the real
-  datasets.
+- **Simulations, separate from the main study.** The routes and bimodal simulations were removed on
+  2026-11-29 (git history up to commit `d9a97b7`), and a redesign with other synthetic geometries was
+  dropped on 2026-11-30. On 2026-12-02 the five geometries of Vitor's PDF ("Bases simuladas com
+  ótimos locais") came back as a separate experiment in `simulation/` (see its README).
+  - Same grid and metrics as the main run, plus a fourth model only there, `nn_tuned`, and an oracle
+    for the global optimum.
+  - Results go to `results/simulation/` (not versioned). The study itself stays on the real datasets.
 - **Post-hoc sparsity is off** inside every search (`dice-ml`'s default is 0.1), so the comparison is about the
   search. Its effect is measured afterwards instead, by cleaning the final 10 of every method the same way
   (`_clean` columns, above).
