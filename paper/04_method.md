@@ -122,6 +122,11 @@ does not draw on the query budget.
 ### Datasets, constraints and models
 
 We use four tabular datasets of credit and income decisions and COMPAS, whose results are reported in the appendix.
+COMPAS stays out of the main comparison because its descriptor barely varies. Its only actionable attributes are the
+counts of past offenses, and they become actionable only under the reading of \citet{guidotti2024counterfactual}:
+under a strict reading, where past offenses cannot be reversed, no attribute is actionable and the map is empty. Even
+under that reading the attributes form a single group, so the strategy axis has 3 cells, against 27 and 81 in the
+other datasets.
 Table 1 lists them. Their versions and checksums are fixed in the repository. In Give Me Some Credit we remove the
 rows whose monthly income is at most one (1.9% of the data), because in them the debt ratio, defined as debt divided
 by income, becomes the absolute debt, which stretched its range to 1,782.
@@ -191,7 +196,7 @@ blocks formed by a dataset and a model, with the seeds averaged within each bloc
 comparisons, and a Friedman test summarizes the ranking of all methods.
 
 <!-- Pending in this section:
-- Table 1 caption, and whether COMPAS stays in the appendix.
+- Table 1 caption. (COMPAS stays in the appendix: decided 2026-12-03.)
 - Discriminative power: add to the measures once it is implemented (Vitor).
 - Post-hoc cleanup: described in "Query budget"; the results section reports every set measure before and after.
 - Statistics: confirm the tests once the script exists (Vitor).
