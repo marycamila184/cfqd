@@ -12,10 +12,11 @@ algorithm (GA). This project keeps DiCE as it is (its initialization, loss and c
 only the GA's selection** with Quality-Diversity (QD) selection. Random search, with no selection at
 all, is the sanity floor.
 
-- **RQ1:** in DiCE, does QD selection keep the quality of the counterfactuals and increase their
-  diversity?
-- **RQ2:** which QD mechanism works best (MAP-Elites, NS, NSLC, surprise, novelty + surprise), and does
-  it depend on the dataset and the model?
+- **RQ1 (real datasets, `results/main/`):** does replacing the selection of DiCE's genetic algorithm with
+  QD increase the diversity of the counterfactuals, and at what cost in quality (validity, proximity,
+  DiCE's loss, plausibility)?
+- **RQ2 (simulations, `simulation/`):** on datasets with local optima, where the best counterfactual is
+  known, does QD find that optimum and reach more distinct target regions than DiCE's genetic algorithm?
 
 ## Methods
 
